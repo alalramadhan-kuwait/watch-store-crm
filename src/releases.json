@@ -1,5 +1,13 @@
 [
   {
+    "version": "3.8.5",
+    "date": "2026-12-20",
+    "title": "Early leave requests in the Inbox",
+    "changes": [
+      "Requests to leave early or finish the day from home show the time asked for in the Inbox."
+    ]
+  },
+  {
     "version": "3.8.4",
     "date": "2026-11-24",
     "title": "An honest message when requests do not load",

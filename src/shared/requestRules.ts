@@ -194,6 +194,17 @@ export function fieldChanges(r: RequestRow): FieldChange[] {
       },
     ];
   }
+  /* Leaving early, or finishing the day from home: one line, the time asked
+     for against when the day would otherwise end. Approving it closes the day
+     at that time, so this is exactly what is being decided. */
+  if (r.kind === 'Early leave' || r.kind === 'Finish from home') {
+    return [{
+      field: r.kind === 'Early leave' ? 'Leaves at' : 'From home until',
+      current: '—',
+      requested: hm(r.proposed_clock_out) ?? '—',
+      same: false,
+    }];
+  }
   if (r.kind === 'Schedule change') {
     const now = hours(r.current_shift_start, r.current_shift_end);
     const want = hours(r.proposed_shift_start, r.proposed_shift_end);
