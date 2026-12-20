@@ -102,6 +102,15 @@ t('a missing check-in is not the same as one being moved', () => {
   assert.deepEqual([moved[0].current, moved[0].requested, moved[0].same], ['13:00', '14:12', false]);
 });
 
+t('leaving early or finishing from home shows the time asked for, and the words come through', () => {
+  const early = fieldChanges(row({ kind: 'Early leave', proposed_clock_out: at('14:30') }));
+  assert.deepEqual([early.length, early[0].field, early[0].requested, early[0].same], [1, 'Leaves at', '14:30', false]);
+  const home = fieldChanges(row({ kind: 'Finish from home', proposed_clock_out: at('16:00') }));
+  assert.deepEqual([home[0].field, home[0].requested], ['From home until', '16:00']);
+  const details = '2026-12-17 — leave 14:30 (1h 30m before 16:00): My work for today is done';
+  assert.equal(requesterWords({ reason: details.slice(0, details.indexOf(': ')), details }), 'My work for today is done');
+});
+
 t('a line nobody asked to change says so, instead of vanishing', () => {
   const c = fieldChanges(row({ current_clock_in: at('14:12'), current_clock_out: at('22:03') }));
   assert.equal(c[1].current, '22:03');
