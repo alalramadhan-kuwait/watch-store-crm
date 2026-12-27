@@ -969,6 +969,18 @@ export async function getFollowUpSaleMatches(): Promise<FollowUpSaleMatch[]> {
     saleKd: Number(r.sale_kd ?? 0), soldBy: (r.sold_by as string | null) ?? null, receipt: (r.receipt as string | null) ?? null,
   }));
 }
+/** A person's level points for one month (see utils/levels). */
+export interface StaffPoints {
+  month: string; staff: string; points: number;
+  browsing: number; lost: number; interested: number; contacted: number; converted: number;
+}
+/** Monthly points between two dates. A salesperson gets only their own rows; owners and managers everyone. */
+export async function getStaffPoints(from: string, to: string): Promise<StaffPoints[]> {
+  const { data, error } = await supabase.rpc('staff_points', { p_from: from, p_to: to });
+  if (error) return [];
+  return (data ?? []) as StaffPoints[];
+}
+
 /** An item in stock that shares words with what a follow-up's customer asked for. */
 export interface StockHint { name: string; outlets: string; stock: number }
 /**

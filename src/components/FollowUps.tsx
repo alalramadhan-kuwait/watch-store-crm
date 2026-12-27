@@ -304,7 +304,10 @@ export function FollowUps() {
         await updateCase(actionCase.id, {
           lastContactDate: todayStr,
           promisedCallback: actionBumpDate || actionCase.promisedCallback,
-          auditLog: [...actionCase.auditLog, { timestamp: nowStr, action: 'contacted', by: salesName ?? actionCase.staff }],
+          // The call-back date in force when they called, so the monthly levels can
+          // tell a contact on time from a late one after the date moves on.
+          auditLog: [...actionCase.auditLog, { timestamp: nowStr, action: 'contacted', by: salesName ?? actionCase.staff,
+            ...(actionCase.promisedCallback ? { note: `due ${actionCase.promisedCallback}` } : {}) }],
         });
         showToast('Marked as contacted.', 'success');
       }
