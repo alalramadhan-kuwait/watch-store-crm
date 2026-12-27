@@ -1,8 +1,8 @@
 import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { canActForOtherStaff } from '../utils/roles';
 import { format, isToday, isBefore, differenceInDays, startOfDay, startOfMonth } from 'date-fns';
-import { Phone, MessageCircle, CheckCircle, XCircle, UserX, ChevronDown, Filter, BarChart2, TrendingUp, Pencil, Plus, ShieldAlert} from 'lucide-react';
-import { getOpenFollowUps, getSettings, updateCase, insertCase, nextCaseId, getBrands, getStoreSales, syncedLabel, getFollowUpSaleMatches, answerFollowUpSale, type FollowUpSaleMatch, getUpcomingOccasions, type Occasion } from '../db';
+import { Phone, MessageCircle, CheckCircle, XCircle, UserX, ChevronDown, Filter, BarChart2, TrendingUp, Pencil, Plus, ShieldAlert, MoreHorizontal, PackageCheck } from 'lucide-react';
+import { getOpenFollowUps, getSettings, updateCase, insertCase, nextCaseId, getBrands, getStoreSales, syncedLabel, getFollowUpSaleMatches, answerFollowUpSale, getFollowUpStockHints, type StockHint, type FollowUpSaleMatch, getUpcomingOccasions, type Occasion } from '../db';
 import { WhatsAppSheet } from './WhatsAppSheet';
 import { normalizePhone } from '../shared/phoneRules';
 import { useNavigate } from 'react-router-dom';
@@ -79,11 +79,14 @@ export function FollowUps() {
   const [actionBumpDate, setActionBumpDate] = useState('');
   const [actionClosedDate, setActionClosedDate] = useState('');
   const [groupByBrand, setGroupByBrand] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [stockHints, setStockHints] = useState<Map<string, StockHint[]>>(new Map());
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
-    const [fu, s, b] = await Promise.all([getOpenFollowUps(), getSettings(), getBrands()]);
+    const [fu, s, b, h] = await Promise.all([getOpenFollowUps(), getSettings(), getBrands(), getFollowUpStockHints()]);
     setFollowUps(fu);
+    setStockHints(h);
     setSettings(s);
     setBrands(b);
   }, []);
@@ -483,12 +486,30 @@ export function FollowUps() {
         ))}
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-wrap gap-2 mb-4">
+      {/* Filters — one button; the choices open beneath it. Four selects and
+          two toggles filled the top of the page for a list of eight. */}
+      {(() => {
+        const active = [staffFilter, brandFilter, productTypeFilter, urgencyFilter].filter(Boolean).length
+          + (showAnalytics ? 1 : 0) + (groupByBrand ? 1 : 0);
+        return (
+          <div className="mb-4">
+            <div className="flex items-center gap-2">
+              <button onClick={() => setFiltersOpen(v => !v)} aria-expanded={filtersOpen}
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold transition-colors ${active ? 'bg-brand-700 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+                <Filter className="w-4 h-4" /> Filter{active ? ` · ${active}` : ''}
+                <ChevronDown className={`w-4 h-4 transition-transform ${filtersOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {active > 0 && (
+                <button onClick={() => { setStaffFilter(''); setBrandFilter(''); setProductTypeFilter(''); setUrgencyFilter(''); setShowAnalytics(false); setGroupByBrand(false); }}
+                  className="text-sm font-semibold text-slate-500 px-2 py-2">Clear</button>
+              )}
+              <span className="ml-auto text-xs text-slate-500">{filtered.length} shown</span>
+            </div>
+            {filtersOpen && (
+              <div className="flex flex-wrap gap-2 mt-3 p-3 rounded-2xl bg-slate-50 border border-slate-100">
         {canSeeEveryone && (
           <div className="flex items-center gap-2 flex-1 min-w-[130px]">
-            <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <select value={staffFilter} onChange={e => setStaffFilter(e.target.value)} className="input py-1.5 text-sm flex-1 min-w-0">
+                        <select value={staffFilter} onChange={e => setStaffFilter(e.target.value)} className="input py-1.5 text-sm flex-1 min-w-0">
               <option value="">All staff</option>
               {settings?.staffRoster.map(s => <option key={s} value={s}>{s}</option>)}
             </select>
@@ -530,6 +551,10 @@ export function FollowUps() {
           </button>
         )}
       </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Analytics panel */}
       {showAnalytics && (
@@ -629,7 +654,7 @@ export function FollowUps() {
                         </td>
                       </tr>
                     )}
-                    {items.map(c => <FollowUpTableRow key={c.id} case_={c} onAction={openAction} />)}
+                    {items.map(c => <FollowUpTableRow key={c.id} case_={c} onAction={openAction} hints={stockHints.get(c.id!)} />)}
                   </Fragment>
                 ))}
               </tbody>
@@ -645,7 +670,7 @@ export function FollowUps() {
                     {brand} <span className="font-normal text-slate-400 normal-case">({items.length})</span>
                   </p>
                 )}
-                {items.map(c => <FollowUpRow key={c.id} case_={c} onAction={openAction} />)}
+                {items.map(c => <FollowUpRow key={c.id} case_={c} onAction={openAction} hints={stockHints.get(c.id!)} />)}
               </div>
             ))}
           </div>
@@ -883,7 +908,28 @@ function callbackWords(c: Case): { text: string; late: boolean } | null {
   return { text: `Call back ${when} · in ${n} ${n === 1 ? 'day' : 'days'}`, late: false };
 }
 
-function FollowUpTableRow({ case_: c, onAction }: { case_: Case; onAction: (c: Case, type: FollowUpAction) => void }) {
+/* What the customer asked for leads the card. The brand alone ("Dennison")
+   says little; the note ("Want mop mini diamond") is the reason to call. */
+function requestTitle(c: Case): string {
+  return c.notes?.trim() || c.product || c.brand || 'Follow-up';
+}
+
+/* A hint, never a promise: the wish is free text and Lightspeed's names do
+   not carry strap widths, so it says "may be" and names what to check. */
+function StockHintLine({ hints }: { hints?: StockHint[] }) {
+  if (!hints?.length) return null;
+  return (
+    <div className="mt-2 flex items-start gap-1.5 text-xs text-emerald-800 bg-emerald-50 border border-emerald-100 rounded-lg px-2 py-1.5">
+      <PackageCheck className="w-3.5 h-3.5 mt-px shrink-0" />
+      <span>
+        <strong>May be in stock, check:</strong>{' '}
+        {hints.map((h, i) => <span key={h.name}>{i > 0 && '; '}{h.name} <span className="text-emerald-700/80">({h.outlets})</span></span>)}
+      </span>
+    </div>
+  );
+}
+
+function FollowUpTableRow({ case_: c, onAction, hints }: { case_: Case; onAction: (c: Case, type: FollowUpAction) => void; hints?: StockHint[] }) {
   const urgency = followUpUrgency(c);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState({ top: 0, right: 0 });
@@ -907,8 +953,6 @@ function FollowUpTableRow({ case_: c, onAction }: { case_: Case; onAction: (c: C
   }
 
   const actions = [
-    { icon: <MessageCircle className="w-4 h-4" />, label: 'WhatsApp', color: 'text-emerald-700', type: 'whatsapp' as const },
-    { icon: <Phone className="w-4 h-4" />, label: 'Mark Contacted', color: 'text-slate-700', type: 'contacted' as const },
     { icon: <CheckCircle className="w-4 h-4" />, label: 'Closed — Won', color: 'text-emerald-700', type: 'won' as const },
     { icon: <XCircle className="w-4 h-4" />, label: 'Closed — Lost', color: 'text-rose-600', type: 'lost' as const },
     { icon: <UserX className="w-4 h-4" />, label: 'No Response', color: 'text-slate-500', type: 'no_response' as const },
@@ -944,14 +988,21 @@ function FollowUpTableRow({ case_: c, onAction }: { case_: Case; onAction: (c: C
       </td>
       <td className="py-3 px-4 text-sm text-slate-600 max-w-[280px]">
         {c.notes
-          ? <span className="break-words leading-snug">{c.notes}</span>
+          ? <span className="break-words leading-snug font-medium text-slate-800">{c.notes}</span>
           : <span className="text-slate-300">—</span>}
+        <StockHintLine hints={hints} />
       </td>
-      <td className="py-3 px-4 w-28">
+      <td className="py-3 px-4 whitespace-nowrap">
+        <div className="flex items-center gap-1.5">
+        <button onClick={() => onAction(c, 'whatsapp')} title="WhatsApp" aria-label="WhatsApp"
+          className="p-1.5 rounded-lg text-emerald-700 bg-emerald-50 hover:bg-emerald-100"><MessageCircle className="w-4 h-4" /></button>
+        <button onClick={() => onAction(c, 'contacted')} title="Mark contacted" aria-label="Mark contacted"
+          className="p-1.5 rounded-lg text-slate-700 bg-slate-100 hover:bg-slate-200"><Phone className="w-4 h-4" /></button>
         <button ref={btnRef} onClick={openMenu}
           className="flex items-center gap-1 text-xs font-semibold text-brand-700 bg-brand-50 px-3 py-1.5 rounded-lg hover:bg-brand-100 transition-colors">
-          Actions <ChevronDown className="w-3 h-3" />
+          More <ChevronDown className="w-3 h-3" />
         </button>
+        </div>
         {menuOpen && (
           <>
             <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
@@ -973,7 +1024,7 @@ function FollowUpTableRow({ case_: c, onAction }: { case_: Case; onAction: (c: C
   );
 }
 
-function FollowUpRow({ case_: c, onAction }: { case_: Case; onAction: (c: Case, type: FollowUpAction) => void }) {
+function FollowUpRow({ case_: c, onAction, hints }: { case_: Case; onAction: (c: Case, type: FollowUpAction) => void; hints?: StockHint[] }) {
   const urgency = followUpUrgency(c);
   const [sheetOpen, setSheetOpen] = useState(false);
   /* Red means late. An undated follow-up needs a decision, not an alarm, so
@@ -988,9 +1039,8 @@ function FollowUpRow({ case_: c, onAction }: { case_: Case; onAction: (c: Case, 
   const label = urgencyLabel[urgency];
   const cb = callbackWords(c);
 
+  // WhatsApp and Mark contacted sit on the card itself; the rest are here.
   const sheetActions = [
-    { icon: <MessageCircle className="w-5 h-5" />, label: 'WhatsApp', color: 'text-emerald-700', type: 'whatsapp' as const },
-    { icon: <Phone className="w-5 h-5" />, label: 'Mark Contacted', color: 'text-slate-800', type: 'contacted' as const },
     { icon: <Pencil className="w-5 h-5" />, label: 'Edit Details', color: 'text-slate-800', type: 'edit' as const },
     { icon: <CheckCircle className="w-5 h-5" />, label: 'Closed — Won', color: 'text-emerald-700', type: 'won' as const },
     { icon: <XCircle className="w-5 h-5" />, label: 'Closed — Lost', color: 'text-rose-600', type: 'lost' as const },
@@ -1000,31 +1050,33 @@ function FollowUpRow({ case_: c, onAction }: { case_: Case; onAction: (c: Case, 
   return (
     <>
       <div className={`rounded-2xl border-2 p-4 ${urgencyStyles[urgency]}`}>
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap mb-1">
-              <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${label.class}`}>{label.text}</span>
-            </div>
-            <p className="font-semibold text-slate-900 text-sm">{c.product}</p>
-            {cb && <p className={`text-sm mt-1 ${cb.late ? 'font-semibold text-rose-700' : 'text-slate-700'}`}>{cb.text}</p>}
-            <p className="text-xs text-slate-500 mt-0.5">Logged {longDate(c.dateLogged)}</p>
-            <div className="flex flex-col gap-0.5 mt-1.5 text-xs text-slate-500">
-              <span>
-                {c.customerName && <><strong>{c.customerName}</strong> · </>}
-                {c.contact && <>{c.contact} · </>}
-                <span className="text-brand-700 font-medium">{c.staff}</span>
-              </span>
-              {c.followUpAction && <span>Action: {c.followUpAction}</span>}
-              {c.channel && <span className="flex items-center gap-1">{c.channel === 'WhatsApp' ? <MessageCircle className="w-3 h-3" /> : <Phone className="w-3 h-3" />}{c.channel}</span>}
-              {c.lastContactDate && <span>Last contact: {format(new Date(c.lastContactDate + 'T12:00:00'), 'd MMM yyyy')}</span>}
-              {c.notes && <span className="italic text-slate-600 leading-snug">"{c.notes}"</span>}
-            </div>
-          </div>
-          <button
-            onClick={() => setSheetOpen(true)}
-            className="shrink-0 flex items-center gap-1 text-xs font-semibold text-brand-700 bg-brand-50 px-3 py-2 rounded-xl active:bg-brand-100 transition-colors touch-manipulation"
-          >
-            Actions
+        <div className="flex items-center gap-2 flex-wrap mb-1.5">
+          <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${label.class}`}>{label.text}</span>
+          {cb && <span className={`text-xs ${cb.late ? 'font-semibold text-rose-700' : 'text-slate-600'}`}>{cb.text}</span>}
+        </div>
+        <p className="font-semibold text-slate-900 text-[15px] leading-snug">{requestTitle(c)}</p>
+        <p className="text-xs text-slate-600 mt-1">
+          {c.customerName && <><strong className="text-slate-800">{c.customerName}</strong> · </>}
+          {c.notes?.trim() && c.product && <>{c.product} · </>}
+          <span className="text-brand-700 font-medium">{c.staff}</span>
+        </p>
+        <div className="flex flex-col gap-0.5 mt-1 text-xs text-slate-500">
+          <span>Logged {longDate(c.dateLogged)}{c.lastContactDate && <> · last contact {format(new Date(c.lastContactDate + 'T12:00:00'), 'd MMM yyyy')}</>}</span>
+          {(c.followUpAction || c.channel) && <span>{[c.followUpAction, c.channel].filter(Boolean).join(' · ')}</span>}
+        </div>
+        <StockHintLine hints={hints} />
+        <div className="flex gap-2 mt-3">
+          <button onClick={() => onAction(c, 'whatsapp')}
+            className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold active:bg-emerald-700 touch-manipulation">
+            <MessageCircle className="w-4 h-4" /> WhatsApp
+          </button>
+          <button onClick={() => onAction(c, 'contacted')}
+            className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-white border-2 border-slate-200 text-slate-800 text-sm font-semibold active:bg-slate-50 touch-manipulation">
+            <Phone className="w-4 h-4" /> Contacted
+          </button>
+          <button onClick={() => setSheetOpen(true)} aria-label="More actions"
+            className="shrink-0 flex items-center justify-center px-3 py-2.5 rounded-xl bg-white border-2 border-slate-200 text-slate-700 active:bg-slate-50 touch-manipulation">
+            <MoreHorizontal className="w-5 h-5" />
           </button>
         </div>
       </div>
@@ -1038,11 +1090,9 @@ function FollowUpRow({ case_: c, onAction }: { case_: Case; onAction: (c: Case, 
             <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mt-3 mb-1" />
             {/* Case context */}
             <div className="px-5 pt-2 pb-3 border-b border-slate-100">
-              <p className="font-semibold text-slate-900 text-sm truncate">{c.product}</p>
+              <p className="font-semibold text-slate-900 text-sm truncate">{requestTitle(c)}</p>
               <p className="text-xs text-slate-400 mt-0.5">{c.customerName ? `${c.customerName} · ` : ''}{c.staff} · {c.caseId}</p>
-              {c.notes && (
-                <p className="text-xs text-slate-500 italic mt-1 leading-snug">"{c.notes}"</p>
-              )}
+              {c.notes?.trim() && c.product && <p className="text-xs text-slate-500 mt-1">{c.product}</p>}
             </div>
             {/* Action rows */}
             <div className="px-4 pt-2">

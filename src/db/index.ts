@@ -969,6 +969,19 @@ export async function getFollowUpSaleMatches(): Promise<FollowUpSaleMatch[]> {
     saleKd: Number(r.sale_kd ?? 0), soldBy: (r.sold_by as string | null) ?? null, receipt: (r.receipt as string | null) ?? null,
   }));
 }
+/** An item in stock that shares words with what a follow-up's customer asked for. */
+export interface StockHint { name: string; outlets: string; stock: number }
+/**
+ * Open follow-ups whose wish may be in stock, keyed by case row id. A hint to
+ * check, never a confirmed match: the wish is free text and strap widths are
+ * not in Lightspeed's item names. Row-level security limits it to the
+ * follow-ups this login can see.
+ */
+export async function getFollowUpStockHints(): Promise<Map<string, StockHint[]>> {
+  const { data, error } = await supabase.rpc('follow_up_stock_hints');
+  if (error) return new Map();
+  return new Map(((data ?? []) as { case_id: string; items: StockHint[] }[]).map(r => [r.case_id, r.items ?? []]));
+}
 /** One tap: yes marks the follow-up Won; no remembers the answer so it is not asked again. */
 export async function answerFollowUpSale(caseId: string, saleId: string, bought: boolean): Promise<void> {
   const { error } = await supabase.rpc('answer_follow_up_sale', { p_case: caseId, p_sale: saleId, p_bought: bought });

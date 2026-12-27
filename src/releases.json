@@ -1,5 +1,16 @@
 [
   {
+    "version": "3.10.0",
+    "date": "2026-12-27",
+    "title": "Follow-ups you can act on at a glance",
+    "changes": [
+      "Each follow-up card leads with what the customer asked for, with their name under it.",
+      "WhatsApp and Contacted are buttons right on the card. The other actions are under the ⋯ button.",
+      "One Filter button replaces the row of filters at the top.",
+      "When an item that matches the customer's request is in stock, the card says \"May be in stock, check\" and names the item and the shop. Always check before calling: it is a hint, not a confirmed match."
+    ]
+  },
+  {
     "version": "3.9.1",
     "date": "2026-12-27",
     "title": "Clear dates on follow-ups",
