@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import MyRequests from './MyRequests';
+import { MyLevels } from './MyLevels';
 import { dayPunctuality, punctualityTotals, shiftTimesOn } from '../shared/punctuality';
 import { scheduleFromRow, type Schedule, type ScheduleRow } from '../shared/schedule';
 import AskForSchedule from './AskForSchedule';
@@ -99,7 +100,7 @@ const HrInfo = ({ label, value }: { label: string; value?: React.ReactNode }) =>
 const Spin = () => <span className="inline-block w-4 h-4 border-2 border-white/60 border-t-transparent rounded-full animate-spin" aria-hidden />;
 
 export function MyPortal() {
-  const { user, profile, role } = useAuth();
+  const { user, profile, role, salesName } = useAuth();
   const { showToast } = useAppStore();
   const [emp, setEmp] = useState<EmpRecord | null>(null);
   /* This person's own shift. Without it the page judged everybody against the
@@ -562,6 +563,10 @@ export function MyPortal() {
           <span className={`h-2 w-2 rounded-full ${headerDot}`} aria-hidden />{headerStatus}
         </p>
       </div>
+
+      {/* Monthly level — salespeople, by their roster name. Managers and the
+          shared shop login have no level (not asked for). */}
+      {role === 'sales' && salesName && <MyLevels salesName={salesName} />}
 
       {/* Today's attendance */}
       <section className="card p-5">

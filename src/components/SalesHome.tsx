@@ -8,7 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { useAppStore } from '../store';
 import {
   getSettings, getTodayCases, getOpenFollowUps, getUpcomingOccasions, getMyShiftsToday, getLightspeedToday,
-  logOutletChange, getRosterEmployees, getTeamWeekContacts, syncedLabel, insertCase, nextCaseId,
+  logOutletChange, getRosterEmployees, getTeamWeekContacts, syncedLabel, insertCase, nextCaseId, getStaffPoints,
   type Occasion, type MyShift, type LightspeedToday, type WeekContacts,
 } from '../db';
 import { supabase } from '../lib/supabase';
@@ -17,6 +17,8 @@ import { dayPunctuality } from '../shared/punctuality';
 import { scheduleFromRow, type Schedule, type ScheduleRow } from '../shared/schedule';
 import type { Geofence } from '../shared/portalRules';
 import { canActForOtherStaff } from '../utils/roles';
+import { levelFor } from '../utils/levels';
+import { LevelBadge } from './LevelBadge';
 import { useLive } from '../shared/live';
 import { dayHours } from '../shared/workedHours';
 import { shopsFrom, sameOutlet } from '../utils/outlet';
@@ -79,6 +81,7 @@ export function SalesHome() {
   const [clocking, setClocking] = useState(false);
   const [clockError, setClockError] = useState<string | null>(null);
   const [addingVisitor, setAddingVisitor] = useState(false);
+  const [monthPoints, setMonthPoints] = useState<number | null>(null);
 
   const today = todayKuwait();
   const outlet = activeOutlet ?? '';
@@ -109,6 +112,12 @@ export function SalesHome() {
 
   const load = useCallback(async () => {
     const wp = weekProgress(todayKuwait());
+    const monthStart = `${todayKuwait().slice(0, 7)}-01`;
+    // A person's own points this month; the shared shop phone is nobody, so it has none.
+    if (personal && salesName) {
+      void getStaffPoints(monthStart, todayKuwait())
+        .then(rows => setMonthPoints(rows.find(r => r.staff === salesName)?.points ?? 0));
+    }
     const [c, f, o, s, t, w] = await Promise.all([
       getTodayCases(),
       getOpenFollowUps(),
@@ -120,7 +129,7 @@ export function SalesHome() {
     ]);
     setWeek(w.find(r => r.staffName === salesName) ?? null);
     setCases(c); setFollowUps(f); setOccasions(o); setShifts(s); setTill(t); setLoaded(true);
-  }, [user, shared, outlet, salesName]);
+  }, [user, shared, outlet, salesName, personal]);
 
   useEffect(() => { void load(); }, [load, refreshLog]);
   /* The only clock-ins on this page are this login's own, and the shared phone
@@ -250,10 +259,22 @@ export function SalesHome() {
   return (
     <div className="p-4 pb-28 space-y-4 max-w-2xl mx-auto">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">{greeting()}{firstName && !shared ? `, ${firstName}` : ''}</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-bold text-slate-900">{greeting()}{firstName && !shared ? `, ${firstName}` : ''}</h1>
+          {monthPoints !== null && <LevelBadge level={levelFor(monthPoints).level} size={30} />}
+        </div>
         <p className="text-slate-500 text-sm mt-0.5">
           {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kuwait' })}
         </p>
+        {monthPoints !== null && (() => {
+          const { level, next, toNext } = levelFor(monthPoints);
+          return (
+            <button onClick={() => navigate('/portal?show=levels')} className="mt-1 text-sm text-slate-700 text-left">
+              <span className="font-semibold">{level.name}</span> · {monthPoints} {monthPoints === 1 ? 'point' : 'points'} this month
+              {next && <span className="text-slate-500"> · {toNext} to {next.name}</span>}
+            </button>
+          );
+        })()}
       </div>
 
       {/* A person's own phone can be told things; the shared shop phone has nobody to tell. */}

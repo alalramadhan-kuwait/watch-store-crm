@@ -1,5 +1,16 @@
 [
   {
+    "version": "3.11.0",
+    "date": "2026-12-27",
+    "title": "Monthly levels",
+    "changes": [
+      "Earn points every month and move up from Sales to Closer (50), Dealmaker (120) and Sales Legend (250).",
+      "Points: 1 per browsing visitor (up to 10 a day), 3 per lost opportunity with a reason, 5 per new follow-up, 5 for calling a customer by the promised date, and 10 when a follow-up becomes a sale.",
+      "Your badge sits beside your name on the first screen, with how many points you need for the next level. Tap it to see the details.",
+      "Every month starts from zero. Badges from earlier months stay on your Me page."
+    ]
+  },
+  {
     "version": "3.10.0",
     "date": "2026-12-27",
     "title": "Follow-ups you can act on at a glance",
