@@ -1,5 +1,16 @@
 [
   {
+    "version": "3.9.0",
+    "date": "2026-12-27",
+    "title": "Faster logging on the shop floor",
+    "changes": [
+      "Lost opportunity now needs only the reason and the brand. The customer's name, number and details are optional.",
+      "A new +1 visitor button on the first screen logs a browsing visitor in one tap.",
+      "You can close the day even if no visitors were logged. The report says so.",
+      "Clock in and clock out straight from the first screen."
+    ]
+  },
+  {
     "version": "3.8.5",
     "date": "2026-12-20",
     "title": "Early leave requests in the Inbox",

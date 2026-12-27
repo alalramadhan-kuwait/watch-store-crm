@@ -427,8 +427,8 @@ export function QuickEntry({ panelMode = false }: { panelMode?: boolean }) {
   }
 
   /* The rules, as approved: Interested needs a name and a number we can match
-     on; a Lost Opportunity takes them when the customer gives them and is
-     saved honestly when they decline; Browsing takes no customer at all. */
+     on; a Lost Opportunity needs only its reason and brand, and takes a name
+     and number when the customer gives them; Browsing takes no customer at all. */
   function validate(): boolean {
     const errs: Record<string, string> = {};
     if (!staff) errs.staff = 'Required';
@@ -456,16 +456,13 @@ export function QuickEntry({ panelMode = false }: { panelMode?: boolean }) {
         if (!promisedCallback) errs.promisedCallback = 'Required';
         if (!notes.trim()) errs.notes = 'Describe what the customer needs';
       }
+      /* A lost sale is the reason and the brand. Everything else is welcome but
+         optional: since name and number became required (21 Sep), Avenues went
+         from 10–16 lost sales a week to none. A number, when typed, must still
+         be one we can match on. */
       if (entryType === 'Lost Sale') {
         if (!lostReason) errs.lostReason = 'Select a reason';
-        if (!notes.trim()) errs.notes = 'Describe what the customer was looking for';
-        if (!contactDeclined) {
-          if (!customerName.trim()) errs.customerName = 'Name, or tick "customer declined"';
-          if (!contact.trim()) errs.contact = 'Number, or tick "customer declined"';
-          else if (!contactE164) errs.contact = 'Not a number we can match on';
-        } else if (contact.trim() && !contactE164) {
-          errs.contact = 'Not a number we can match on — clear it or fix it';
-        }
+        if (contact.trim() && !contactE164) errs.contact = 'Not a number we can match on — clear it or fix it';
       }
     }
     setErrors(errs);
@@ -482,7 +479,8 @@ export function QuickEntry({ panelMode = false }: { panelMode?: boolean }) {
       const timeStr = format(at, 'HH:mm');
       const caseId = await nextCaseId(dateStr);
       const savedAt = new Date().toISOString();
-      const declined = entryType === 'Lost Sale' && contactDeclined;
+      // The "customer declined" tick is gone from the form; an old draft may still carry it.
+      const declined = false;
       const storedContact = declined ? undefined : (contactE164 ? displayPhone(contactE164) ?? undefined : undefined);
       const storedName = declined && !customerName.trim() ? undefined : (customerName.trim() || undefined);
 
@@ -912,7 +910,7 @@ export function QuickEntry({ panelMode = false }: { panelMode?: boolean }) {
               </>
             )}
 
-            {entryType === 'Follow-up' ? customerFields(true, true, false) : customerFields(true, true, true)}
+            {entryType === 'Follow-up' ? customerFields(true, true, false) : customerFields(false, false, false)}
 
             {entryType === 'Follow-up' ? (
               <div>
@@ -924,7 +922,7 @@ export function QuickEntry({ panelMode = false }: { panelMode?: boolean }) {
               </div>
             ) : (
               <div>
-                <label className="label">Details / What did they want? <span className="text-rose-500">*</span></label>
+                <label className="label">Details / What did they want? <span className="text-slate-400 font-normal ml-1">(optional)</span></label>
                 <textarea value={notes} onChange={e => setNotes(e.target.value)}
                   placeholder="e.g. black NATO for Rolex, price too high, wanted it under 15 KD…"
                   rows={2} className={`input resize-none ${errors.notes ? 'input-error' : ''}`} />
