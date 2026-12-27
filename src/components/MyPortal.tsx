@@ -11,9 +11,9 @@ import { useAuth } from '../context/AuthContext';
 import { useAppStore } from '../store';
 import { isEarlyLeave, workingDaysBetween, kuwaitMinutes } from '../utils/attendance';
 import { locationBlockedMessage, locationAlreadyDenied, CORRECTION_FALLBACK } from '../utils/locationHelp';
+import { clockInHere, clockOutNow } from '../utils/clock';
 import { dayHours, totalHours, type DayHours } from '../shared/workedHours';
 import {
-  fencesNear, clockIn as portalClockIn, clockOut as portalClockOut,
   applyForLeave, reviseLeave, cancelLeave as portalCancelLeave,
   planCorrection, requestCorrection, submitRequest as portalSubmitRequest, leaveBalance,
 } from '../shared/portal';
@@ -276,81 +276,29 @@ export function MyPortal() {
   }, [showHistory, histMonth, user?.id]);
 
   // ── clock in / out ────────────────────────────────────────────────────────
-  function getPosition(): Promise<GeolocationPosition> {
-    return new Promise((resolve, reject) => {
-      if (!navigator.geolocation) { reject(new Error('GPS is not supported on this device')); return; }
-      navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15000 });
-    });
-  }
-
+  // The location check itself is in utils/clock, shared with the first screen.
   async function clockIn() {
-    if (geofences.length === 0) { setGeoError('No store location is set up yet. Ask your manager to add one.'); return; }
     setGeoError(null); setGeoLoading(true);
-    try {
-      const { coords: { latitude, longitude, accuracy } } = await getPosition();
-      const near = fencesNear(geofences, { latitude, longitude, accuracy });
-      const matched = near.find(n => n.inside)?.fence ?? null;
-      if (!matched) {
-        /* Name every workplace, not just the closest one. Someone who covers
-           two shops reads "you are 340m from Avenues" as "this account is tied
-           to Avenues", which is not what it says and not what the rule is. */
-        const all = near.map(n => `${n.fence.name} ${Math.round(n.metres)}m`).join(', ');
-        setGeoError(`You are not at any workplace, so there is nothing to clock in to. You can clock in at whichever one you are standing in — right now you are ${all} away.`);
-        setGeoLoading(false); return;
-      }
-      const now = new Date();
-      const err = await portalClockIn({
-        userId: user!.id, employeeName: profile!.full_name, fenceName: matched.name,
-        position: { latitude, longitude, accuracy },
-        // Lateness is about when the day started. A second shift that begins in
-        // the evening is not "late" — only the first clock-in is judged.
-        isLate: todayRecs.length === 0 && (punctOf(todayKuwait(), [{ clock_in: now.toISOString(), clock_out: null }]).hoursLate ?? 0) > 0,
-      });
-      // Reload either way: a refusal usually means a shift is already open
-      // (another phone or tab), and the page should show it rather than a stale button.
-      if (err) setGeoError(err);
-      else showToast(`Clocked in at ${matched.name}`, 'success');
-      await load();
-    } catch (err) {
-      const e = err as { code?: number; message?: string };
-      if (e.code === 1) setGeoError(`${locationBlockedMessage()}\n${CORRECTION_FALLBACK}`);
-      else if (e.code === 3) setGeoError('Getting your location took too long. Try again.');
-      else setGeoError(e.message ?? 'Could not get your location.');
-    }
+    const r = await clockInHere({
+      userId: user!.id, employeeName: profile!.full_name, geofences,
+      // Lateness is about when the day started. A second shift that begins in
+      // the evening is not "late" — only the first clock-in is judged.
+      isLate: (now) => todayRecs.length === 0 && (punctOf(todayKuwait(), [{ clock_in: now.toISOString(), clock_out: null }]).hoursLate ?? 0) > 0,
+    });
+    if (!r.ok) setGeoError(r.error);
+    else showToast(`Clocked in at ${r.fence}`, 'success');
+    // Reload either way: a refusal usually means a shift is already open
+    // (another phone or tab), and the page should show it rather than a stale button.
+    await load();
     setGeoLoading(false);
   }
 
-  /**
-   * Close the shift, with or without a location.
-   *
-   * A clock-out has never needed one — there is no geofence test on leaving,
-   * only a flag — so refusing to write without a GPS fix enforced a rule that
-   * does not exist and left the day open instead. That is how a salesperson who
-   * could not clock out ended up asking for a correction, and how ten shifts
-   * came to be open at once, the oldest for six weeks.
-   *
-   * The leaving time is what matters and the phone knows it. Where they were is
-   * a second question, and "we could not confirm it" is a better answer than a
-   * day that never ended. A timeout used to fall through to the raw browser
-   * string with no advice at all; now every failure ends the same way.
-   */
   async function clockOut() {
     const open = todayRecs.find(r => !r.clock_out);
     if (!open) return;
     setGeoError(null); setGeoLoading(true);
-    let where: { latitude: number; longitude: number; accuracy: number } | null = null;
-    let why: string | null = null;
-    try {
-      const { coords } = await getPosition();
-      where = { latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy };
-    } catch (err) {
-      const e = err as { code?: number; message?: string };
-      why = e.code === 1 ? locationBlockedMessage('clock out')
-          : e.code === 3 ? 'Your phone took too long to find you.'
-          : e.message ?? 'Your phone could not say where you are.';
-    }
-    const problem = await portalClockOut(open.id, where);
-    if (problem) setGeoError(problem);
+    const { error, noLocation: why } = await clockOutNow(open.id);
+    if (error) setGeoError(error);
     else {
       if (why) setGeoError(`Clocked out. ${why}\nYour leaving time is recorded; your manager will see that the location could not be confirmed.`);
       showToast(why ? 'Clocked out — location not confirmed' : 'Clocked out', why ? 'info' : 'success');

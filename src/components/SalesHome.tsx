@@ -2,14 +2,21 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   MapPin, Clock, LogIn, LogOut, PlusCircle, ClipboardList, Bell, Users, ChevronRight,
-  AlertTriangle, Cake, Gift, ArrowLeftRight,
+  AlertTriangle, Cake, Gift, ArrowLeftRight, UserPlus, Loader2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useAppStore } from '../store';
 import {
   getSettings, getTodayCases, getOpenFollowUps, getUpcomingOccasions, getMyShiftsToday, getLightspeedToday,
-  logOutletChange, getRosterEmployees, getTeamWeekContacts, syncedLabel, type Occasion, type MyShift, type LightspeedToday, type WeekContacts,
+  logOutletChange, getRosterEmployees, getTeamWeekContacts, syncedLabel, insertCase, nextCaseId,
+  type Occasion, type MyShift, type LightspeedToday, type WeekContacts,
 } from '../db';
+import { supabase } from '../lib/supabase';
+import { clockInHere, clockOutNow } from '../utils/clock';
+import { dayPunctuality } from '../shared/punctuality';
+import { scheduleFromRow, type Schedule, type ScheduleRow } from '../shared/schedule';
+import type { Geofence } from '../shared/portalRules';
+import { canActForOtherStaff } from '../utils/roles';
 import { useLive } from '../shared/live';
 import { dayHours } from '../shared/workedHours';
 import { shopsFrom, sameOutlet } from '../utils/outlet';
@@ -64,6 +71,14 @@ export function SalesHome() {
   const [moving, setMoving] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [week, setWeek] = useState<WeekContacts | null>(null);
+  /* What clocking in here needs: the workplaces, and this person's schedule
+     for judging lateness the same way My Portal does. */
+  const [geofences, setGeofences] = useState<Geofence[]>([]);
+  const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [workStart, setWorkStart] = useState('09:00');
+  const [clocking, setClocking] = useState(false);
+  const [clockError, setClockError] = useState<string | null>(null);
+  const [addingVisitor, setAddingVisitor] = useState(false);
 
   const today = todayKuwait();
   const outlet = activeOutlet ?? '';
@@ -72,6 +87,25 @@ export function SalesHome() {
     void getSettings().then(s => { setOutlets(shopsFrom(s.outlets)); setRoster(s.staffRoster); });
   }, []);
   useEffect(() => { if (shared && !mover && lastStaff) setMover(lastStaff); }, [shared, mover, lastStaff]);
+  useEffect(() => {
+    if (!user || shared) return;
+    void (async () => {
+      const [geoQ, setQ, empQ] = await Promise.all([
+        supabase.from('geofences').select('*').eq('active', true),
+        supabase.from('settings').select('work_start_time').single(),
+        supabase.from('employees').select('id').eq('user_id', user.id).maybeSingle(),
+      ]);
+      setGeofences((geoQ.data as Geofence[]) ?? []);
+      if (setQ.data?.work_start_time) setWorkStart(setQ.data.work_start_time as string);
+      const empId = (empQ.data as { id: string } | null)?.id;
+      if (empId) {
+        const { data: sch } = await supabase.from('employee_schedules')
+          .select('id, employee_id, effective_from, effective_to, working_days, shift_start, shift_end, grace_minutes, note')
+          .eq('employee_id', empId);
+        setSchedules(((sch ?? []) as ScheduleRow[]).map(scheduleFromRow));
+      }
+    })();
+  }, [user?.id, shared]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(async () => {
     const wp = weekProgress(todayKuwait());
@@ -142,6 +176,66 @@ export function SalesHome() {
     }
   }
 
+  /* Clocking in and out right here, through the same check My Portal uses.
+     Clocking out never closes the day — that is Close Day, on Today's log. */
+  async function toggleClock() {
+    if (!user || clocking) return;
+    setClockError(null); setClocking(true);
+    try {
+      if (open) {
+        const { error, noLocation } = await clockOutNow(open.id);
+        if (error) setClockError(error);
+        else {
+          if (noLocation) setClockError(`Clocked out. ${noLocation}\nYour leaving time is recorded; your manager will see that the location could not be confirmed.`);
+          showToast(noLocation ? 'Clocked out — location not confirmed' : 'Clocked out', noLocation ? 'info' : 'success');
+        }
+      } else {
+        const r = await clockInHere({
+          userId: user.id, employeeName: profile?.full_name ?? salesName ?? '', geofences,
+          // Only the day's first clock-in is judged for lateness.
+          isLate: (now) => shifts.length === 0 && (dayPunctuality(
+            { date: todayKuwait(), schedules, records: [{ clockIn: now.toISOString(), clockOut: null }] },
+            { defaultStart: workStart, graceMinutes: 60 },
+          ).hoursLate ?? 0) > 0,
+        });
+        if (!r.ok) setClockError(r.error);
+        else showToast(`Clocked in at ${r.fence}`, 'success');
+      }
+    } finally {
+      await load();
+      setClocking(false);
+    }
+  }
+
+  /* One person browsing, logged in one tap. The full form is still there for
+     a group, a section or a note; this is for the visitor nobody would
+     otherwise write down. */
+  const visitorStaff = canActForOtherStaff(role) ? (lastStaff || mover) : (salesName ?? '');
+  async function addVisitor() {
+    if (addingVisitor) return;
+    if (!visitorStaff) { navigate('/entry'); return; }
+    setAddingVisitor(true);
+    try {
+      const at = new Date();
+      const dateStr = todayKuwait();
+      const timeStr = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kuwait' });
+      const caseId = await nextCaseId(dateStr);
+      await insertCase({
+        caseId, dateLogged: dateStr, timeLogged: timeStr, interactionAt: at.toISOString(),
+        staff: visitorStaff, outlet: activeOutlet ?? undefined,
+        caseType: 'No Interaction', product: 'No Interaction', visitorCount: 1,
+        status: 'Closed', dayLocked: false,
+        auditLog: [{ timestamp: at.toISOString(), action: 'created', by: visitorStaff }],
+      });
+      showToast('Visitor logged', 'success');
+      await load();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not log the visitor.', 'error');
+    } finally {
+      setAddingVisitor(false);
+    }
+  }
+
   const attention: { key: string; text: string; go: () => void }[] = [];
   if (overdue) attention.push({ key: 'overdue', text: `${overdue} follow-up${overdue > 1 ? 's' : ''} overdue`, go: () => navigate('/followups') });
   if (dueToday) attention.push({ key: 'today', text: `${dueToday} to call today`, go: () => navigate('/followups') });
@@ -193,22 +287,30 @@ export function SalesHome() {
                 <p className="text-[11px] text-amber-700 mt-0.5">Clocked in at {open.location}. Use Switch if you have moved.</p>
               )}
             </div>
-            {/* Clocking in and out stays in My Portal, where the location
-                check and its explanations live. Clocking out never closes the
-                day — that is Close Day, on Today's log. */}
-            <button onClick={() => navigate('/portal')}
-              className="shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl border-2 border-slate-200 text-sm font-semibold">
-              {open ? <><LogOut className="w-4 h-4" /> Clock out</> : <><LogIn className="w-4 h-4" /> Clock in</>}
+            <button onClick={toggleClock} disabled={clocking}
+              className="shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl border-2 border-slate-200 text-sm font-semibold disabled:opacity-50">
+              {clocking ? <><Loader2 className="w-4 h-4 animate-spin" /> Locating…</>
+                : open ? <><LogOut className="w-4 h-4" /> Clock out</> : <><LogIn className="w-4 h-4" /> Clock in</>}
             </button>
           </div>
         )}
+        {clockError && (
+          <p className="text-xs text-rose-600 whitespace-pre-line">{clockError}</p>
+        )}
       </div>
 
-      {/* ── the one action ── */}
-      <button onClick={() => navigate('/entry')}
-        className="w-full flex items-center justify-center gap-2 py-4 rounded-2xl bg-brand-700 text-white font-bold text-base active:scale-[0.99] transition-transform">
-        <PlusCircle className="w-5 h-5" /> Log a visit
-      </button>
+      {/* ── the one action, and the one-tap visitor ── */}
+      <div className="flex gap-2">
+        <button onClick={() => navigate('/entry')}
+          className="flex-1 flex items-center justify-center gap-2 py-4 rounded-2xl bg-brand-700 text-white font-bold text-base active:scale-[0.99] transition-transform">
+          <PlusCircle className="w-5 h-5" /> Log a visit
+        </button>
+        <button onClick={addVisitor} disabled={addingVisitor}
+          aria-label="Log one browsing visitor"
+          className="shrink-0 flex items-center justify-center gap-1.5 px-4 py-4 rounded-2xl border-2 border-brand-700 text-brand-700 font-bold text-base active:scale-[0.99] transition-transform disabled:opacity-50">
+          {addingVisitor ? <Loader2 className="w-5 h-5 animate-spin" /> : <UserPlus className="w-5 h-5" />} +1 visitor
+        </button>
+      </div>
 
       {/* ── needs attention ── */}
       {attention.length > 0 && (

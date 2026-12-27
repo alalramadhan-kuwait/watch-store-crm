@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import { Edit2, Trash2, Lock, Share2, FileText, ShieldAlert, ChevronDown, ChevronUp, Layers, MapPin, UserRound, MessageCircle } from 'lucide-react';
 import { formatKD, formatKDCompact } from '../utils/formatKD';
 import { activeChannels, channelLine } from '../utils/channels';
+import { NO_VISITORS_LINE } from '../utils/dayReport';
 import { getTodayCases, getDayClose, closeDay, getSettings, updateCase, rebuildDaySummary, getCasesByDate, getLightspeedToday, getShopToday, getManualSaleChecks, getReportTill, type ManualSaleCheck, type LightspeedToday } from '../db';
 import { useNavigate } from 'react-router-dom';
 import { caseLabel } from '../shared/caseLabels';
@@ -285,11 +286,9 @@ export function TodayLog({ panelMode = false }: { panelMode?: boolean }) {
   }
 
   async function handleOpenCloseDay() {
-    // the outlet being closed, not the company — see reportOutlet above
-    if (!reportCases.length) {
-      showToast(reportOutlet ? `No visits logged at ${reportOutlet} today.` : 'No visits logged today.', 'info');
-      return;
-    }
+    // the outlet being closed, not the company — see reportOutlet above.
+    /* A day with no visits logged closes too, and says so. Refusing it is
+       what had shops log one made-up visitor a minute before closing. */
     setCloseDaySummary(buildPreviewSummary(reportCases));
     setCloserName(prev => prev || salesName || ''); // a personal login closes as itself
     setCloseDayOpen(true);
@@ -308,6 +307,7 @@ export function TodayLog({ panelMode = false }: { panelMode?: boolean }) {
       `Revenue: ${formatKD(rev)} KD\n` +
       `Sales: ${s.length}  |  Interested: ${f.length}  |  Lost opportunities: ${l.length}  |  Browsing: ${b.length}\n` +
       `Conversion: ${conv}%\n` +
+      (allCases.length === 0 ? `${NO_VISITORS_LINE}\n` : '') +
       (topStaff ? `Top Performer: ${topStaff} — ${formatKD(topKD)} KD (${staffMap[topStaff].sales} sales)\n` : '') +
       (followUpWins.length > 0
         ? `\n🔁 Follow-up conversions (separate): ${followUpWins.length} — ${formatKD(followUpWinRevenue)} KD\n`
@@ -572,8 +572,8 @@ export function TodayLog({ panelMode = false }: { panelMode?: boolean }) {
         </div>
       )}
 
-      {/* Close Day */}
-      {!isClosed && cases.length > 0 && (
+      {/* Close Day — offered on an empty day too; the report then says no visitors were logged. */}
+      {!isClosed && (
         <div className="mt-6">
           <div className="h-px bg-slate-200 mb-6" />
           <button onClick={handleOpenCloseDay}
@@ -585,17 +585,18 @@ export function TodayLog({ panelMode = false }: { panelMode?: boolean }) {
       )}
 
       {/* Share / Download report (shown after close) */}
-      {isClosed && cases.length > 0 && (
+      {/* Shown on an empty closed day too, so its "no visitors logged" summary can still be sent. */}
+      {isClosed && (
         <div className="mt-6">
           <div className="h-px bg-slate-200 mb-4" />
           <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-3">Daily Report</p>
-          {pdfError && (
+          {reportCases.length > 0 && pdfError && (
             <div className="mb-3 px-3 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm flex items-center gap-2 flex-wrap">
               <span className="flex-1">Couldn’t build the PDF: {pdfError}</span>
               <button onClick={buildPdfNow} className="font-semibold underline shrink-0">Try again</button>
             </div>
           )}
-          {!pdfUri && !pdfError && (
+          {reportCases.length > 0 && !pdfUri && !pdfError && (
             <p className="mb-3 text-xs text-slate-400">Preparing the PDF…</p>
           )}
           <button
@@ -604,7 +605,7 @@ export function TodayLog({ panelMode = false }: { panelMode?: boolean }) {
           >
             <MessageCircle className="w-4 h-4" /> Send summary on WhatsApp
           </button>
-          <div className={`flex gap-3 ${panelMode ? 'flex-col' : 'grid grid-cols-2'}`}>
+          {reportCases.length > 0 && <div className={`flex gap-3 ${panelMode ? 'flex-col' : 'grid grid-cols-2'}`}>
             <button
               onClick={handleSharePdf}
               disabled={!pdfUri || sharingPdf}
@@ -621,7 +622,7 @@ export function TodayLog({ panelMode = false }: { panelMode?: boolean }) {
               <FileText className="w-4 h-4" />
               Download PDF
             </button>
-          </div>
+          </div>}
         </div>
       )}
 

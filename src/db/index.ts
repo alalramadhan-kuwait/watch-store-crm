@@ -8,6 +8,7 @@ import { scheduleFromRow, type Schedule, type ScheduleRow } from '../shared/sche
 import { todayKuwait } from '../shared/portalRules';
 import { sellingOutlets, resolveOutlet } from '../shared/outlets';
 import { kuwaitDateOf as kuwaitDay } from '../shared/kuwaitTime';
+import { NO_VISITORS_LINE } from '../utils/dayReport';
 
 // ── DB row types ──────────────────────────────────────────────────────────────
 
@@ -579,6 +580,7 @@ export async function closeDay(date: string, closedBy: string, outlet = ''): Pro
     `Follow-ups: ${followups.length} | Lost: ${lost.length}\n` +
     `Conv. (interactions): ${convRate}% | Conv. (visitors): ${visitorConv}%\n` +
     (topStaff ? `Top: ${topStaff} — ${formatKD(topKD)} KD (${staffSales[topStaff].count} sales)\n` : '') +
+    (allRows.length === 0 ? `${NO_VISITORS_LINE}\n` : '') +
     `Open follow-ups outstanding: ${openFU ?? 0}`;
 
   await supabase.from('day_closes').insert({
@@ -624,6 +626,7 @@ export async function rebuildDaySummary(date: string, outlet = ''): Promise<stri
     `Follow-ups: ${followups.length} | Lost: ${lost.length}\n` +
     `Conv. (interactions): ${convRate}% | Conv. (visitors): ${visitorConv}%\n` +
     (topStaff ? `Top: ${topStaff} — ${formatKD(topKD)} KD (${staffSales[topStaff].count} sales)\n` : '') +
+    (allRows.length === 0 ? `${NO_VISITORS_LINE}\n` : '') +
     `Open follow-ups outstanding: ${openFU ?? 0}`;
 
   let updateQ = supabase.from('day_closes').update({ report_summary: summary }).eq('date', date);
