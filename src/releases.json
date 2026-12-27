@@ -1,5 +1,14 @@
 [
   {
+    "version": "3.9.1",
+    "date": "2026-12-27",
+    "title": "Clear dates on follow-ups",
+    "changes": [
+      "Each follow-up shows its call-back date in words and how many days late it is, for example \"Call back 14 Nov · 43 days late\".",
+      "It also shows the day it was logged, such as \"Logged 12 Nov 2026\". The case number moved into Actions."
+    ]
+  },
+  {
     "version": "3.9.0",
     "date": "2026-12-27",
     "title": "Faster logging on the shop floor",
