@@ -17,6 +17,7 @@ import type { Case, AppSettings, Brand, ProductType } from '../types';
 import { PRODUCT_TYPES } from '../types';
 import { formatKDCompact } from '../utils/formatKD';
 import { followUpUrgency, urgencyOrder } from '../utils/followUps';
+import { todayKuwait } from '../shared/kuwaitTime';
 
 
 
@@ -865,6 +866,23 @@ function AnalyticsBar({ label, count, max, color, onClick, active }: {
   );
 }
 
+/* Dates in words. The card used to carry only the case number, whose date part
+   ("20261112-004") nobody reads as a date, and never said when the call was
+   due or how late it is. */
+const dayMs = 86_400_000;
+const longDate = (d: string) => format(new Date(d + 'T12:00:00'), 'd MMM yyyy');
+function daysFromToday(d: string): number {
+  return Math.round((Date.parse(d + 'T12:00:00Z') - Date.parse(todayKuwait() + 'T12:00:00Z')) / dayMs);
+}
+function callbackWords(c: Case): { text: string; late: boolean } | null {
+  if (!c.promisedCallback) return null;
+  const n = daysFromToday(c.promisedCallback);
+  const when = format(new Date(c.promisedCallback + 'T12:00:00'), 'd MMM');
+  if (n < 0) return { text: `Call back ${when} · ${-n} ${n === -1 ? 'day' : 'days'} late`, late: true };
+  if (n === 0) return { text: 'Call back today', late: false };
+  return { text: `Call back ${when} · in ${n} ${n === 1 ? 'day' : 'days'}`, late: false };
+}
+
 function FollowUpTableRow({ case_: c, onAction }: { case_: Case; onAction: (c: Case, type: FollowUpAction) => void }) {
   const urgency = followUpUrgency(c);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -878,6 +896,7 @@ function FollowUpTableRow({ case_: c, onAction }: { case_: Case; onAction: (c: C
     stale: { text: 'No next date', class: 'text-violet-700 bg-violet-100' },
   };
   const label = urgencyLabel[urgency];
+  const cb = callbackWords(c);
 
   function openMenu() {
     if (btnRef.current) {
@@ -907,11 +926,14 @@ function FollowUpTableRow({ case_: c, onAction }: { case_: Case; onAction: (c: C
       </td>
       <td className="py-3 px-4 max-w-[180px]">
         <p className="font-semibold text-slate-900 text-sm truncate" title={c.product}>{c.product}</p>
-        <p className="text-xs text-slate-400 font-mono">{c.caseId}</p>
+        <p className="text-xs text-slate-500">Logged {longDate(c.dateLogged)}</p>
       </td>
       <td className="py-3 px-4 text-sm font-medium text-brand-700">{c.staff}</td>
       <td className="py-3 px-4 text-sm text-slate-600">{c.followUpAction || '—'}</td>
-      <td className="py-3 px-4 text-sm text-slate-600">{c.promisedCallback ? format(new Date(c.promisedCallback + 'T12:00:00'), 'd MMM yyyy') : '—'}</td>
+      <td className="py-3 px-4 text-sm text-slate-600">
+        {c.promisedCallback ? longDate(c.promisedCallback) : '—'}
+        {cb && cb.late && <p className="text-xs font-semibold text-rose-700">{-daysFromToday(c.promisedCallback!)} days late</p>}
+      </td>
       <td className="py-3 px-4 text-sm text-slate-500">
         {c.channel ? (
           <span className="flex items-center gap-1">
@@ -964,6 +986,7 @@ function FollowUpRow({ case_: c, onAction }: { case_: Case; onAction: (c: Case, 
     stale: { text: 'No next date', class: 'text-violet-700 bg-violet-100' },
   };
   const label = urgencyLabel[urgency];
+  const cb = callbackWords(c);
 
   const sheetActions = [
     { icon: <MessageCircle className="w-5 h-5" />, label: 'WhatsApp', color: 'text-emerald-700', type: 'whatsapp' as const },
@@ -981,9 +1004,10 @@ function FollowUpRow({ case_: c, onAction }: { case_: Case; onAction: (c: Case, 
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1">
               <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${label.class}`}>{label.text}</span>
-              <span className="text-xs text-slate-400 font-mono">{c.caseId}</span>
             </div>
             <p className="font-semibold text-slate-900 text-sm">{c.product}</p>
+            {cb && <p className={`text-sm mt-1 ${cb.late ? 'font-semibold text-rose-700' : 'text-slate-700'}`}>{cb.text}</p>}
+            <p className="text-xs text-slate-500 mt-0.5">Logged {longDate(c.dateLogged)}</p>
             <div className="flex flex-col gap-0.5 mt-1.5 text-xs text-slate-500">
               <span>
                 {c.customerName && <><strong>{c.customerName}</strong> · </>}
@@ -1015,7 +1039,7 @@ function FollowUpRow({ case_: c, onAction }: { case_: Case; onAction: (c: Case, 
             {/* Case context */}
             <div className="px-5 pt-2 pb-3 border-b border-slate-100">
               <p className="font-semibold text-slate-900 text-sm truncate">{c.product}</p>
-              <p className="text-xs text-slate-400 mt-0.5">{c.customerName || c.caseId} · {c.staff}</p>
+              <p className="text-xs text-slate-400 mt-0.5">{c.customerName ? `${c.customerName} · ` : ''}{c.staff} · {c.caseId}</p>
               {c.notes && (
                 <p className="text-xs text-slate-500 italic mt-1 leading-snug">"{c.notes}"</p>
               )}
