@@ -1,5 +1,13 @@
 [
   {
+    "version": "3.12.1",
+    "date": "2026-12-28",
+    "title": "Cancelling approved leave",
+    "changes": [
+      "Cancelling a leave that is already approved now sends a request to the owners. Your leave stays approved until they agree. Before, the button did not work."
+    ]
+  },
+  {
     "version": "3.12.0",
     "date": "2026-12-28",
     "title": "Changing approved leave",

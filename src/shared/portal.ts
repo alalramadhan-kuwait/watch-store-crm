@@ -298,6 +298,19 @@ export async function requestLeaveChange(
   return { error: null, applied: data === 'applied' };
 }
 
+/**
+ * Ask the owners to cancel a leave that is already approved. It stays approved
+ * until an owner agrees; an owner's own ask cancels it at once (`applied`).
+ */
+export async function requestLeaveCancellation(
+  id: string, note?: string,
+): Promise<{ error: string | null; applied: boolean }> {
+  const { data, error } = await supabase.rpc('request_leave_cancellation',
+    { p_leave_id: id, p_note: note?.trim() || null });
+  if (error) return { error: error.message, applied: false };
+  return { error: null, applied: data === 'applied' };
+}
+
 export async function cancelLeave(id: string): Promise<string | null> {
   const { error } = await supabase.from('leave_records')
     .update({ approval_status: 'Cancelled' }).eq('id', id);
