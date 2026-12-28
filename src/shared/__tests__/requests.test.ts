@@ -111,6 +111,17 @@ t('leaving early or finishing from home shows the time asked for, and the words 
   assert.equal(requesterWords({ reason: details.slice(0, details.indexOf(': ')), details }), 'My work for today is done');
 });
 
+t('a change to an approved leave shows the dates in force against the dates asked for', () => {
+  const c = fieldChanges(row({ kind: 'Leave change', current_leave_type: 'Annual',
+    current_leave_start: '2027-01-12', current_leave_end: '2027-01-27',
+    proposed_from: '2027-01-11', proposed_until: '2027-01-28' }));
+  assert.deepEqual([c.length, c[0].field, c[0].current, c[0].requested, c[0].same],
+    [1, 'Annual leave', '2027-01-12 to 2027-01-27', '2027-01-11 to 2027-01-28', false]);
+  const one = fieldChanges(row({ kind: 'Leave change', current_leave_start: '2027-01-12', current_leave_end: '2027-01-12',
+    proposed_from: '2027-01-13', proposed_until: '2027-01-13' }));
+  assert.deepEqual([one[0].field, one[0].current, one[0].requested], ['Leave', '2027-01-12', '2027-01-13']);
+});
+
 t('a line nobody asked to change says so, instead of vanishing', () => {
   const c = fieldChanges(row({ current_clock_in: at('14:12'), current_clock_out: at('22:03') }));
   assert.equal(c[1].current, '22:03');
