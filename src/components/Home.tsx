@@ -15,6 +15,7 @@ import { shopsFrom, sameOutlet } from '../utils/outlet';
 import { followUpUrgency } from '../utils/followUps';
 import { formatKDCompact } from '../utils/formatKD';
 import { StoreDayDetail } from './StoreDayDetail';
+import { LevelsBoard } from './LevelsBoard';
 import { Modal } from './shared/Modal';
 import { todayKuwait } from '../shared/kuwaitTime';
 
@@ -282,6 +283,9 @@ export function Home() {
           {hm(team.reduce((t, s) => t + s.hoursToday, 0))} worked at this shop today
         </p>
       </button>
+
+      {/* ── salespeople's levels this month ── */}
+      <LevelsBoard />
 
       {/* ── you ── */}
       <div className="card p-4">
