@@ -122,6 +122,13 @@ t('a change to an approved leave shows the dates in force against the dates aske
   assert.deepEqual([one[0].field, one[0].current, one[0].requested], ['Leave', '2027-01-12', '2027-01-13']);
 });
 
+t('cancelling an approved leave shows the leave and that it would be cancelled', () => {
+  const c = fieldChanges(row({ kind: 'Leave cancellation', current_leave_type: 'Sick',
+    current_leave_start: '2027-01-12', current_leave_end: '2027-01-14' }));
+  assert.deepEqual([c.length, c[0].field, c[0].current, c[0].requested, c[0].same],
+    [1, 'Sick leave', '2027-01-12 to 2027-01-14', 'Cancelled', false]);
+});
+
 t('a line nobody asked to change says so, instead of vanishing', () => {
   const c = fieldChanges(row({ current_clock_in: at('14:12'), current_clock_out: at('22:03') }));
   assert.equal(c[1].current, '22:03');

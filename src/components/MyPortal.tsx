@@ -15,7 +15,7 @@ import { locationBlockedMessage, locationAlreadyDenied, CORRECTION_FALLBACK } fr
 import { clockInHere, clockOutNow } from '../utils/clock';
 import { dayHours, totalHours, type DayHours } from '../shared/workedHours';
 import {
-  applyForLeave, reviseLeave, requestLeaveChange, cancelLeave as portalCancelLeave,
+  applyForLeave, reviseLeave, requestLeaveChange, requestLeaveCancellation, cancelLeave as portalCancelLeave,
   planCorrection, requestCorrection, submitRequest as portalSubmitRequest, leaveBalance,
 } from '../shared/portal';
 import { useLive } from '../shared/live';
@@ -383,7 +383,18 @@ export function MyPortal() {
     load();
   }
 
-  async function cancelLeave(rawId: string) {
+  async function cancelLeave(rawId: string, wasApproved: boolean) {
+    // An approved leave stays approved until an owner agrees to cancel it.
+    if (wasApproved) {
+      if (!window.confirm('Ask the owners to cancel this leave? It stays approved until they agree.')) return;
+      setBusy(true);
+      const { error, applied } = await requestLeaveCancellation(rawId);
+      setBusy(false);
+      if (error) { showToast(error, 'error'); return; }
+      showToast(applied ? 'Leave cancelled' : 'Sent to the owners. Your leave stays approved until they agree.', 'success');
+      load();
+      return;
+    }
     if (!window.confirm('Cancel this request? You would have to apply again.')) return;
     setBusy(true);
     const problem = await portalCancelLeave(rawId);
@@ -892,9 +903,9 @@ export function MyPortal() {
                           <div className="flex flex-wrap items-center gap-4 pt-1">
                             <button onClick={() => { setEditLeaveId(r.rawId); setEdStart(r.startDate); setEdEnd(r.endDate); }}
                               className="inline-flex items-center gap-1 text-slate-600 font-medium"><Pencil size={12} aria-hidden /> Change dates</button>
-                            <button onClick={() => cancelLeave(r.rawId)} disabled={busy}
-                              className="inline-flex items-center gap-1 text-rose-600 font-medium disabled:opacity-50"><X size={12} aria-hidden /> Cancel</button>
-                            {r.status === 'Approved' && <span className="text-slate-400">New dates go to the owners; the approved ones stay until they agree.</span>}
+                            <button onClick={() => cancelLeave(r.rawId, r.status === 'Approved')} disabled={busy}
+                              className="inline-flex items-center gap-1 text-rose-600 font-medium disabled:opacity-50"><X size={12} aria-hidden /> {r.status === 'Approved' ? 'Ask to cancel' : 'Cancel'}</button>
+                            {r.status === 'Approved' && <span className="text-slate-400">New dates or a cancellation go to the owners; the leave stays as approved until they agree.</span>}
                           </div>
                         )}
                         {editable && editing && (

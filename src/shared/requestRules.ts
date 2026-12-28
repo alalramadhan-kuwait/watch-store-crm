@@ -223,6 +223,16 @@ export function fieldChanges(r: RequestRow): FieldChange[] {
       current: now, requested: want, same: now === want,
     }];
   }
+  /* Cancelling an approved leave: the leave as it stands, and that it would go. */
+  if (r.kind === 'Leave cancellation') {
+    const span = !r.current_leave_start ? '—'
+      : !r.current_leave_end || r.current_leave_end === r.current_leave_start ? r.current_leave_start
+      : `${r.current_leave_start} to ${r.current_leave_end}`;
+    return [{
+      field: r.current_leave_type ? `${r.current_leave_type} leave` : 'Leave',
+      current: span, requested: 'Cancelled', same: false,
+    }];
+  }
   if (r.kind === 'Schedule change') {
     const now = hours(r.current_shift_start, r.current_shift_end);
     const want = hours(r.proposed_shift_start, r.proposed_shift_end);
