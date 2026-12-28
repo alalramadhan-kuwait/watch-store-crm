@@ -92,6 +92,13 @@ export interface RequestRow {
   override_at: string | null;
   override_reason: string | null;
   override_stage: string | null;
+
+  /** A Leave change: the leave it moves, as approved now. */
+  leave_record_id?: string | null;
+  current_leave_start?: string | null;
+  current_leave_end?: string | null;
+  current_leave_days?: number | null;
+  current_leave_type?: string | null;
 }
 
 /* ------------------------------------------------------------------ reading */
@@ -203,6 +210,17 @@ export function fieldChanges(r: RequestRow): FieldChange[] {
       current: '—',
       requested: hm(r.proposed_clock_out) ?? '—',
       same: false,
+    }];
+  }
+  /* New dates for an approved leave: the dates in force against the dates
+     asked for. Approving moves the leave; until then the old dates stand. */
+  if (r.kind === 'Leave change') {
+    const span = (a?: string | null, b?: string | null) => (!a ? '—' : !b || a === b ? a : `${a} to ${b}`);
+    const now = span(r.current_leave_start, r.current_leave_end);
+    const want = span(r.proposed_from, r.proposed_until);
+    return [{
+      field: r.current_leave_type ? `${r.current_leave_type} leave` : 'Leave',
+      current: now, requested: want, same: now === want,
     }];
   }
   if (r.kind === 'Schedule change') {

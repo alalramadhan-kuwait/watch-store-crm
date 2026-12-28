@@ -281,6 +281,23 @@ export async function reviseLeave(id: string, start: string, end: string, days: 
   return error ? `Could not update: ${error.message}` : null;
 }
 
+/**
+ * Ask for new dates for a leave that is already approved.
+ *
+ * The approved dates stay in force until an owner agrees; the request goes
+ * straight to the owners, managers' own leave included. An owner's own ask is
+ * applied at once (`applied`). The database decides who may ask for whom.
+ */
+export async function requestLeaveChange(
+  id: string, start: string, end: string, note?: string,
+): Promise<{ error: string | null; applied: boolean }> {
+  if (!start || !end || end < start) return { error: 'Pick a valid start and end date', applied: false };
+  const { data, error } = await supabase.rpc('request_leave_change',
+    { p_leave_id: id, p_start: start, p_end: end, p_note: note?.trim() || null });
+  if (error) return { error: error.message, applied: false };
+  return { error: null, applied: data === 'applied' };
+}
+
 export async function cancelLeave(id: string): Promise<string | null> {
   const { error } = await supabase.from('leave_records')
     .update({ approval_status: 'Cancelled' }).eq('id', id);

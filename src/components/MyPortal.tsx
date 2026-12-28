@@ -15,7 +15,7 @@ import { locationBlockedMessage, locationAlreadyDenied, CORRECTION_FALLBACK } fr
 import { clockInHere, clockOutNow } from '../utils/clock';
 import { dayHours, totalHours, type DayHours } from '../shared/workedHours';
 import {
-  applyForLeave, reviseLeave, cancelLeave as portalCancelLeave,
+  applyForLeave, reviseLeave, requestLeaveChange, cancelLeave as portalCancelLeave,
   planCorrection, requestCorrection, submitRequest as portalSubmitRequest, leaveBalance,
 } from '../shared/portal';
 import { useLive } from '../shared/live';
@@ -370,11 +370,15 @@ export function MyPortal() {
   async function saveEditedLeave(rawId: string, wasApproved: boolean) {
     if (!edStart || !edEnd || edEnd < edStart) { showToast('Pick a valid start and end date', 'error'); return; }
     setBusy(true);
-    // changing dates always returns the request to Pending — HR re-approves the new dates
-    const problem = await reviseLeave(rawId, edStart, edEnd, edDays);
+    // A pending leave is still being decided, so its dates just change. An
+    // approved one keeps its dates until an owner agrees to the new ones.
+    let problem: string | null, applied = false;
+    if (wasApproved) ({ error: problem, applied } = await requestLeaveChange(rawId, edStart, edEnd));
+    else problem = await reviseLeave(rawId, edStart, edEnd, edDays);
     setBusy(false);
     if (problem) { showToast(problem, 'error'); return; }
-    showToast(wasApproved ? 'Dates changed — sent back to HR' : 'Leave dates updated', 'success');
+    showToast(!wasApproved || applied ? 'Leave dates updated'
+      : 'Sent to the owners. Your approved dates stay until they agree.', 'success');
     setEditLeaveId(null);
     load();
   }
@@ -890,7 +894,7 @@ export function MyPortal() {
                               className="inline-flex items-center gap-1 text-slate-600 font-medium"><Pencil size={12} aria-hidden /> Change dates</button>
                             <button onClick={() => cancelLeave(r.rawId)} disabled={busy}
                               className="inline-flex items-center gap-1 text-rose-600 font-medium disabled:opacity-50"><X size={12} aria-hidden /> Cancel</button>
-                            {r.status === 'Approved' && <span className="text-slate-400">Changing dates sends it back to HR.</span>}
+                            {r.status === 'Approved' && <span className="text-slate-400">New dates go to the owners; the approved ones stay until they agree.</span>}
                           </div>
                         )}
                         {editable && editing && (
@@ -902,7 +906,7 @@ export function MyPortal() {
                             <p className="text-xs text-slate-500">Working days: <b className="text-slate-800">{edDays || '—'}</b></p>
                             <div className="flex items-center gap-2">
                               <button onClick={() => saveEditedLeave(r.rawId, r.status === 'Approved')} disabled={busy}
-                                className="btn-primary text-xs py-2 px-3 inline-flex items-center gap-1.5 disabled:opacity-60"><Send size={12} aria-hidden /> {busy ? 'Saving…' : 'Save'}</button>
+                                className="btn-primary text-xs py-2 px-3 inline-flex items-center gap-1.5 disabled:opacity-60"><Send size={12} aria-hidden /> {busy ? 'Saving…' : r.status === 'Approved' ? 'Ask for these dates' : 'Save'}</button>
                               <button onClick={() => setEditLeaveId(null)} className="btn-ghost text-xs py-2">Cancel</button>
                             </div>
                           </div>
