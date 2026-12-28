@@ -1,5 +1,13 @@
 [
   {
+    "version": "3.13.0",
+    "date": "2026-12-28",
+    "title": "Levels board for managers",
+    "changes": [
+      "Owners and managers see every salesperson's level on their first screen: badge, points this month and how many are left to the next level."
+    ]
+  },
+  {
     "version": "3.12.1",
     "date": "2026-12-28",
     "title": "Cancelling approved leave",
