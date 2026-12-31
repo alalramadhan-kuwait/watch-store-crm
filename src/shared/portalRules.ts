@@ -210,6 +210,21 @@ const MAX_SHIFT_HOURS = 16;
 
 const empty = (v?: string) => !v || !v.trim();
 
+/** Said when what was typed is not a reason. */
+export const NOT_A_REASON = 'Write what happened, in a few words. A dot is not a reason.';
+
+/**
+ * Whether this says anything: three letters, not all the same one, in any alphabet.
+ *
+ * A third of all corrections arrived with "." as their reason, because the box
+ * only had to be non-empty. The database applies the same rule (is_reason), so
+ * a phone still running an older version cannot send a dot either.
+ */
+export const isReason = (text: string | null | undefined): boolean => {
+  const letters = (text ?? '').toLowerCase().match(/\p{L}/gu) ?? [];
+  return letters.length >= 3 && new Set(letters).size > 1;
+};
+
 export function planCorrection(i: CorrectionInput, at: Date = new Date()): CorrectionPlan {
   const nothing: CorrectionPlan = {
     problem: null, proposedClockIn: null, proposedClockOut: null,
@@ -218,6 +233,7 @@ export function planCorrection(i: CorrectionInput, at: Date = new Date()): Corre
   const refuse = (problem: string): CorrectionPlan => ({ ...nothing, problem });
 
   if (empty(i.reason)) return refuse('Say why the change is needed');
+  if (!isReason(i.reason)) return refuse(NOT_A_REASON);
   if (!i.date) return refuse('Pick the day to correct');
   if (i.date > todayKuwait(at)) return refuse('That day has not happened yet');
 
