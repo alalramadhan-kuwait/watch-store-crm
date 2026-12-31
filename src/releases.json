@@ -1,5 +1,14 @@
 [
   {
+    "version": "3.14.1",
+    "date": "2026-12-31",
+    "title": "Notifications that are easier to read",
+    "changes": [
+      "Notifications: the name is in bold, then what was asked for in plain words, the day it is for, and when it arrived. A coloured label says Needs you, Approved or Rejected.",
+      "They are grouped under Today, Last 7 days and Earlier."
+    ]
+  },
+  {
     "version": "3.14.0",
     "date": "2026-12-31",
     "title": "A reminder to clock out",

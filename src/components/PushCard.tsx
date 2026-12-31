@@ -19,10 +19,7 @@ export function PushCard({ compact = false }: { compact?: boolean }) {
   if (!state || state === 'unsupported') return null;
   if (state === 'on') {
     return compact ? null : (
-      <div className="card p-4 flex items-center gap-3">
-        <span className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0"><Check className="w-5 h-5" /></span>
-        <div><p className="font-semibold text-slate-900 text-sm">Alerts are on</p><p className="text-xs text-slate-500">This phone will buzz for requests, reminders and birthdays.</p></div>
-      </div>
+      <p className="flex items-center gap-1.5 px-1 text-[13px] text-emerald-700"><Check className="w-4 h-4" aria-hidden /> Alerts are on for this phone</p>
     );
   }
 
