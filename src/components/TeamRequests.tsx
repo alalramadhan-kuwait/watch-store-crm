@@ -37,6 +37,10 @@ function dayOf(r: RequestRow): string {
 
 const PILL: Record<string, string> = { Approved: 'bg-emerald-50 text-emerald-700', Rejected: 'bg-rose-50 text-rose-700' };
 
+/** Small to look at, still 44px to tap: the extra 4px above and below is invisible. */
+const SMALL_BUTTON = `relative inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-semibold
+  touch-manipulation after:absolute after:inset-x-0 after:-inset-y-1 after:content-['']`;
+
 type Pane = 'pending' | 'done';
 
 export function TeamRequests() {
@@ -105,8 +109,8 @@ export function TeamRequests() {
   const shown = pane === 'pending' ? pending : done;
 
   return (
-    <section className="bg-white rounded-2xl border border-slate-100 overflow-hidden">
-      <div className="flex items-center gap-2 px-4 pt-3.5 pb-2">
+    <section>
+      <div className="flex items-center gap-2 px-1 pb-2">
         <Inbox className="w-4 h-4 text-slate-400" />
         <h2 className="font-semibold text-slate-800">Requests</h2>
         {mineCount > 0 && (
@@ -116,11 +120,11 @@ export function TeamRequests() {
         )}
       </div>
 
-      <div className="flex gap-1 px-3 pb-2 border-b border-slate-100">
+      <div className="flex gap-1 pb-3">
         {(['pending', 'done'] as Pane[]).map((p) => (
           <button key={p} type="button" onClick={() => setPane(p)}
             className={`px-3 py-1.5 rounded-xl text-sm font-semibold transition-colors
-              ${pane === p ? 'bg-brand-50 text-brand-700' : 'text-slate-400 hover:text-slate-600'}`}>
+              ${pane === p ? 'bg-brand-100 text-brand-700' : 'text-slate-500 hover:text-slate-700'}`}>
             {p === 'pending' ? 'Pending' : 'Completed'}
             {p === 'pending' && pending.length > 0 && (
               <span className="ml-1.5 text-xs tabular-nums opacity-70">{pending.length}</span>
@@ -130,11 +134,11 @@ export function TeamRequests() {
       </div>
 
       {err && (
-        <p className="m-3 text-sm text-rose-700 bg-rose-50 border border-rose-100 rounded-xl px-3 py-2">{err}</p>
+        <p className="mb-3 text-sm text-rose-700 bg-rose-50 border border-rose-100 rounded-xl px-3 py-2">{err}</p>
       )}
 
       {loadErr && (
-        <div role="alert" className="m-3 flex flex-wrap items-center justify-between gap-2 text-sm text-rose-700 bg-rose-50 border border-rose-100 rounded-xl px-3 py-2">
+        <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-rose-700 bg-rose-50 border border-rose-100 rounded-xl px-3 py-2">
           <span>Requests could not be loaded, so this list is not complete: {loadErr}</span>
           <button type="button" onClick={() => { void reload(); }}
             className="min-h-[44px] rounded-xl border border-rose-200 bg-white px-3 font-semibold text-rose-700 active:bg-rose-100">Retry</button>
@@ -142,13 +146,13 @@ export function TeamRequests() {
       )}
 
       {rows === null ? (
-        <p className="px-4 py-8 text-center text-sm text-slate-400">Loading…</p>
+        <p className="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500">Loading…</p>
       ) : shown.length === 0 && loadErr ? null : shown.length === 0 ? (
-        <p className="px-4 py-8 text-center text-sm text-slate-400">
+        <p className="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500">
           {pane === 'pending' ? 'Nothing waiting.' : 'Nothing settled yet.'}
         </p>
       ) : (
-        <ul className="divide-y divide-slate-100">
+        <ul className="space-y-3.5">
           {shown.map((r) => (
             <RequestItem
               key={r.id} r={r} mine={mine} busy={busy === r.id}
@@ -206,7 +210,7 @@ function RequestItem({ r, mine, busy, remark, onRemark, onDecide }: {
     : /leave|home/i.test(r.kind) ? CalendarDays : FileText;
 
   return (
-    <li className="px-4 py-3.5 flex items-start gap-3">
+    <li className="flex items-start gap-3 rounded-2xl border border-slate-300 bg-white px-3.5 py-3 shadow-sm">
       <span className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0
                         ${isMine ? 'bg-brand-100 text-brand-700' : 'bg-slate-100 text-slate-500'}`}>
         <Icon className="w-5 h-5" aria-hidden />
@@ -257,23 +261,20 @@ function RequestItem({ r, mine, busy, remark, onRemark, onDecide }: {
           </label>
         )}
         {isMine && (
-          <div className="mt-2.5 flex gap-2">
+          <div className="mt-2 flex justify-end gap-2">
             <button type="button" disabled={busy}
               onClick={() => { setRejecting(!rejecting); onRemark(''); }}
-              className="flex-1 min-h-[44px] font-semibold text-sm rounded-xl border border-slate-300 text-slate-700
-                         active:bg-slate-50 disabled:opacity-50 touch-manipulation">
+              className={`${SMALL_BUTTON} border border-slate-300 text-slate-700 active:bg-slate-50 disabled:opacity-50`}>
               {rejecting ? 'Back' : 'Reject'}
             </button>
             {rejecting ? (
               <button type="button" disabled={busy || !isReason(remark)} onClick={() => onDecide('Rejected')}
-                className="flex-[2] min-h-[44px] font-semibold text-sm rounded-xl bg-rose-700 text-white
-                           active:bg-rose-800 disabled:opacity-40 touch-manipulation">
+                className={`${SMALL_BUTTON} bg-rose-700 text-white active:bg-rose-800 disabled:opacity-40`}>
                 Reject request
               </button>
             ) : (
               <button type="button" disabled={busy} onClick={() => onDecide('Approved')}
-                className="flex-[2] min-h-[44px] inline-flex items-center justify-center gap-1.5 font-semibold text-sm
-                           rounded-xl bg-emerald-700 text-white active:bg-emerald-800 disabled:opacity-50 touch-manipulation">
+                className={`${SMALL_BUTTON} bg-emerald-700 text-white active:bg-emerald-800 disabled:opacity-50`}>
                 <Check className="w-4 h-4" aria-hidden /> Approve
               </button>
             )}
