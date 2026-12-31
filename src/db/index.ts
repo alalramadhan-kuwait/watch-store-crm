@@ -349,7 +349,7 @@ export async function getOpenFollowUps(): Promise<Case[]> {
 }
 
 export async function getCasesForRange(from: string, to: string): Promise<Case[]> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('cases_visible')
     .select('*, sale_items(*)')
     .eq('deleted', false)
@@ -357,6 +357,8 @@ export async function getCasesForRange(from: string, to: string): Promise<Case[]
     .lte('date_logged', to)
     .order('date_logged', { ascending: true })
     .order('time_logged', { ascending: true });
+  // An unread month must not look like a month with nothing in it.
+  if (error) throw new Error(error.message);
   return (data ?? []).map(r => caseFromDb(r as DbCase & { sale_items?: DbSaleItem[] }));
 }
 
