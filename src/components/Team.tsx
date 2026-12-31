@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase';
 import { getSettings, getTeamAttendance, getTeamDirectory, getTeamLeave, getTeamWeekContacts, setWeeklyContactTarget, getStoreSales, syncedLabel, type WeekContacts } from '../db';
 import { loadStoreDay } from '../db/storeToday';
 import { standings, STANDING_WORD, type Shift, type TeamStanding, isExpectedOn } from '../utils/storeDay';
-import { workload, fairness, type Fairness } from '../shared/workload';
+import { workload, weekBalance, type Fairness } from '../shared/workload';
 import { useLive } from '../shared/live';
 import { shopsFrom, sameOutlet } from '../utils/outlet';
 import { AttendanceSheet } from './ManagerDashboard';
@@ -94,9 +94,7 @@ export function Team() {
       const here = roster.filter((r) => sameOutlet(r.location, outlet));
       setRows(standings(here, day.shifts, day.onLeave, today, { workStart, graceMinutes: 60 }));
 
-      /* Hours worked so far this week, and how many days they were due — the two
-         together are what makes an imbalance visible. A person due four days
-         and working four is not behind somebody due six.
+      /* Hours worked at this outlet so far this week, and how many days they were due.
          The counting is src/shared/workload.ts, the same code HR reports with. */
       const due = new Map<string, number>();
       for (const m of here) {
@@ -108,17 +106,15 @@ export function Team() {
       }
       setWeekDue(due);
 
-      const loads = workload(
-        (weekAtt as unknown as Shift[])
-          .filter((a) => a.clockIn)
-          .map((a) => ({
-            who: a.rosterName, date: a.date, outlet: a.location,
-            clockIn: a.clockIn as string, clockOut: a.clockOut,
-          })),
-        { outlet, from: weekStart, to: today, daysDue: due },
-      );
+      const worked = (weekAtt as unknown as Shift[])
+        .filter((a) => a.clockIn)
+        .map((a) => ({
+          who: a.rosterName, date: a.date, outlet: a.location,
+          clockIn: a.clockIn as string, clockOut: a.clockOut,
+        }));
+      const loads = workload(worked, { outlet, from: weekStart, to: today, daysDue: due });
       setWeekHours(new Map(loads.map((l) => [l.who, l.hours ?? 0])));
-      setBalance(fairness(loads));
+      setBalance(weekBalance(worked, here.map((m) => m.rosterName), weekStart, today));
 
       /* Sales are Lightspeed's, credited to whoever rang them up; the ones typed into
          the app stand in only if Lightspeed cannot be read. */
@@ -195,7 +191,7 @@ export function Team() {
 
       {balance?.uneven && balance.busiest && balance.quietest && (
         <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2">
-          {balance.busiest.who} is working about {hm(balance.spread ?? 0)} more per day due than {balance.quietest.who} this week.
+          {balance.busiest.who} works about {hm(balance.spread ?? 0)} a day more than {balance.quietest.who} this week.
         </p>
       )}
 

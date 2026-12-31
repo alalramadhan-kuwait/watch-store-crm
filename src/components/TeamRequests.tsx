@@ -15,7 +15,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Check, X, AlertTriangle, Clock, Inbox } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
-  loadRequests, decide, applyScheduleChange, tabOf, stageOf, standingLine, waitedFor, fieldChanges,
+  loadRequests, decide, applyScheduleChange, tabOf, stageOf, standingLine, waitedFor, fieldChanges, requesterWords,
   type RequestRow, type MyStage,
 } from '../shared/requests';
 import { applyCorrection, correctionFromRequest, isApplicable } from '../shared/attendanceCorrection';
@@ -98,7 +98,7 @@ export function TeamRequests() {
         <h2 className="font-semibold text-slate-800">Requests</h2>
         {mineCount > 0 && (
           <span className="ml-auto text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">
-            {mineCount} need you
+            {mineCount} {mineCount === 1 ? 'needs' : 'need'} you
           </span>
         )}
       </div>
@@ -206,7 +206,7 @@ function RequestItem({ r, mine, busy, remark, onRemark, onDecide }: {
 
       <p className="mt-2 text-sm text-slate-600">
         <span className="text-slate-400">Reason: </span>
-        {r.reason?.trim() ? r.reason : <span className="italic text-slate-400">none given</span>}
+        {requesterWords(r) ?? <span className="italic text-slate-400">none given</span>}
       </p>
 
       {r.changes_nothing && (

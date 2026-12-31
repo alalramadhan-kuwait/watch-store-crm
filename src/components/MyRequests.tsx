@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Pencil, Undo2, Check, X } from 'lucide-react';
 import {
-  loadRequests, withdraw, editRequest, fieldChanges, standingLine, whenShort,
+  loadRequests, withdraw, editRequest, fieldChanges, standingLine, whenShort, requesterWords, withNewWords,
   type RequestRow,
 } from '../shared/requests';
 
@@ -57,7 +57,7 @@ export default function MyRequests({ userId }: { userId: string | null }) {
 
   async function saveReason(r: RequestRow) {
     setBusy(r.id); setErr(null);
-    const message = await editRequest(r, { details: draft.trim() });
+    const message = await editRequest(r, { details: withNewWords(r.details, draft) });
     if (message) setErr(message);
     setEditing(null);
     await load(); setBusy(null);
@@ -141,7 +141,7 @@ export default function MyRequests({ userId }: { userId: string | null }) {
                   <>
                     <p className="mt-2 text-sm text-slate-600">
                       <span className="text-slate-400">Reason: </span>
-                      {r.reason?.trim() ? r.reason : <span className="italic text-slate-400">none given</span>}
+                      {requesterWords(r) ?? <span className="italic text-slate-400">none given</span>}
                     </p>
                     <p className="mt-1 text-xs text-slate-500">{standingLine(r, 'owner')}</p>
                   </>
@@ -156,7 +156,7 @@ export default function MyRequests({ userId }: { userId: string | null }) {
                 {open && editing !== r.id && (
                   <div className="mt-2.5 flex items-center gap-2">
                     <button type="button"
-                      onClick={() => { setEditing(r.id); setDraft(r.reason ?? ''); }}
+                      onClick={() => { setEditing(r.id); setDraft(requesterWords(r) ?? ''); }}
                       className="inline-flex items-center gap-1 text-sm px-3 py-2 rounded-xl touch-manipulation
                                  border border-slate-200 text-slate-600 active:bg-slate-50">
                       <Pencil className="w-3.5 h-3.5" /> Edit
