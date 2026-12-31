@@ -1,10 +1,9 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { format, startOfMonth, endOfMonth, addMonths, subMonths, eachDayOfInterval, isFriday } from 'date-fns';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
-import { TrendingUp, Users, AlertCircle, DollarSign, FileText, X, ChevronLeft, ChevronRight, Clock, CalendarDays, LayoutGrid, List, MessageCircle, Phone } from 'lucide-react';
+import { FileText, ChevronLeft, ChevronRight, Clock, CalendarDays, LayoutGrid, List, MessageCircle, Phone } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { activeChannels, channelLine } from '../utils/channels';
-import { getCasesForRange, getSettings, getEffectiveItems, getTeamAttendance, getTeamLeave, getStoreSales, getTeamWeekContacts, syncedLabel, visitorsOnDay, type StoreSales, type WeekContacts } from '../db';
+import { getCasesForRange, getEffectiveItems, getTeamAttendance, getTeamLeave, getStoreSales, getTeamWeekContacts, syncedLabel, visitorsOnDay, type StoreSales, type WeekContacts } from '../db';
 import type { AttendanceDay, LeaveDay } from '../db';
 import { formatKD, formatKDCompact } from '../utils/formatKD';
 import { CaseTypeBadge } from './shared/Badge';
@@ -15,16 +14,16 @@ export function ManagerDashboard() {
 
   return (
     <div className="px-4 pt-6 pb-32 max-w-5xl mx-auto lg:max-w-none lg:px-8">
-      <div className="flex items-center justify-between mb-6">
-        <div>
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-900">Manager Dashboard</h1>
           <p className="text-slate-500 text-sm mt-0.5">{format(new Date(), 'EEEE, d MMMM yyyy')}</p>
         </div>
         <NavLink
           to="/reports"
-          className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-xs font-semibold transition-colors"
+          className="shrink-0 min-h-[44px] flex items-center gap-1.5 px-3 border border-slate-300 bg-white text-slate-700 rounded-xl text-sm font-semibold active:bg-slate-100"
         >
-          <FileText className="w-3.5 h-3.5" /> Reports
+          <FileText className="w-4 h-4" /> Reports
         </NavLink>
       </div>
 
@@ -187,22 +186,35 @@ function MonthView() {
   const [leave, setLeave] = useState<LeaveDay[]>([]);
   const [sheetFor, setSheetFor] = useState<string | null>(null);
 
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  /* Only the newest request may fill the page: paging quickly through months
+     must not leave an older month's figures under a newer month's name. */
+  const latest = useRef(0);
+
   const load = useCallback(async () => {
+    const mine = ++latest.current;
+    setState('loading');
     // `to` is exclusive for attendance, so ask for the first of the next month
     const nextMonth = format(startOfMonth(addMonths(month, 1)), 'yyyy-MM-dd');
-    const [data, att, lv, lsMonth, wa] = await Promise.all([
-      getCasesForRange(rangeStart, rangeEnd),
-      getTeamAttendance(rangeStart, nextMonth),
-      getTeamLeave(rangeStart, rangeEnd),
-      getStoreSales(null, rangeStart, rangeEnd),
-      // Named for the week, but it counts any range: here, the month.
-      getTeamWeekContacts(rangeStart, rangeEnd).catch(() => [] as WeekContacts[]),
-    ]);
-    setLs(lsMonth);
-    setContacts(wa);
-    setCases(data);
-    setAttendance(att);
-    setLeave(lv);
+    try {
+      const [data, att, lv, lsMonth, wa] = await Promise.all([
+        getCasesForRange(rangeStart, rangeEnd),
+        getTeamAttendance(rangeStart, nextMonth),
+        getTeamLeave(rangeStart, rangeEnd),
+        getStoreSales(null, rangeStart, rangeEnd),
+        // Named for the week, but it counts any range: here, the month.
+        getTeamWeekContacts(rangeStart, rangeEnd).catch(() => [] as WeekContacts[]),
+      ]);
+      if (mine !== latest.current) return;
+      setLs(lsMonth);
+      setContacts(wa);
+      setCases(data);
+      setAttendance(att);
+      setLeave(lv);
+      setState('ready');
+    } catch {
+      if (mine === latest.current) setState('failed');
+    }
   }, [rangeStart, rangeEnd, month]);
 
   useEffect(() => { load(); }, [load]);
@@ -220,10 +232,7 @@ function MonthView() {
     /* Buyers are not logged as visits any more, so with the till's count each sale is one more visitor;
        counting only the logged visits made conversion read too high, even past 100%. */
     const totalVisitors = visitorsOnDay(cases, saleCount, useLs);
-    const interactions = saleCount + followups.length + lost.length;
-    const convRate = interactions > 0 ? Math.round((saleCount / interactions) * 100) : 0;
     const visitorConv = totalVisitors > 0 ? Math.round((saleCount / totalVisitors) * 100) : 0;
-    const interactionRate = totalVisitors > 0 ? Math.round((interactions / totalVisitors) * 100) : 0;
 
     const leaderboard = buildTeam(cases, useLs ? ls : null, contacts);
     const attendanceBy = summariseAttendance(attendance, leave, rangeStart, rangeEnd);
@@ -266,155 +275,121 @@ function MonthView() {
       .sort((a, b) => b.count - a.count)
       .slice(0, 8);
 
-    const lostBrands: Record<string, number> = {};
     const followUpBrands: Record<string, number> = {};
-    for (const c of lost) { const k = c.brand || c.product; if (k) lostBrands[k] = (lostBrands[k] || 0) + 1; }
     for (const c of followups) { const k = c.brand || c.product; if (k) followUpBrands[k] = (followUpBrands[k] || 0) + 1; }
 
     return {
-      sales, saleCount, followups, lost, revenue, convRate, visitorConv, interactionRate, totalVisitors,
+      sales, saleCount, followups, lost, revenue, visitorConv, totalVisitors, useLs,
       leaderboard, attendanceBy, lostReasons, brandSales, brandLost,
-      topLostProducts: Object.entries(lostBrands).sort((a, b) => b[1] - a[1]).slice(0, 5),
-      topFollowUpProducts: Object.entries(followUpBrands).sort((a, b) => b[1] - a[1]).slice(0, 5),
+      brandWanted: Object.entries(followUpBrands).map(([brand, count]) => ({ brand, count })).sort((a, b) => b.count - a.count).slice(0, 8),
       openFollowUps: followups.filter(c => c.status === 'Open').length,
     };
   }, [cases, ls, contacts, attendance, leave, rangeStart, rangeEnd]);
 
 
+  const channels = activeChannels(ls?.channels);
+
   return (
     <div className="space-y-6">
-      {/* Month navigator */}
-      <div className="card p-3 flex items-center justify-between gap-2">
-        <button onClick={() => setMonth(m => subMonths(m, 1))}
-          className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 transition-colors" aria-label="Previous month">
-          <ChevronLeft className="w-5 h-5" />
-        </button>
-        <div className="text-center min-w-0">
-          <div className="font-bold text-slate-900 leading-tight">{format(month, 'MMMM yyyy')}</div>
-          <div className="text-[11px] text-slate-400">
-            {isThisMonth ? `1–${format(new Date(), 'd MMM')} · so far` : 'full month'}
-            {ls && ls.sales > 0 && <> · sales from Lightspeed, {syncedLabel(ls.asOf)}</>}
+      {/* The month, and its result, as one block: the takings are what this page is opened for. */}
+      <section className="card">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-1 py-1">
+          <button onClick={() => setMonth(m => subMonths(m, 1))}
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-600 active:bg-slate-100" aria-label="Previous month">
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <div className="text-center min-w-0">
+            <div className="font-bold text-slate-900 leading-tight">{format(month, 'MMMM yyyy')}</div>
+            {isThisMonth && <div className="text-[13px] text-slate-500">so far, to {format(new Date(), 'd MMM')}</div>}
           </div>
-          {activeChannels(ls?.channels).length > 0 && (
-            <div className="text-[11px] text-slate-400 mt-0.5">
-              Shops only. Not in the figures: {activeChannels(ls?.channels).map(channelLine).join(' · ')}
-            </div>
-          )}
-        </div>
-        <button onClick={() => setMonth(m => startOfMonth(addMonths(m, 1)))}
-          disabled={isThisMonth}
-          className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
-          aria-label="Next month">
-          <ChevronRight className="w-5 h-5" />
-        </button>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <KpiTile icon={<DollarSign className="w-5 h-5" />} label="Total Revenue" value={`${formatKDCompact(stats.revenue)} KD`} color="brand" />
-        <KpiTile icon={<TrendingUp className="w-5 h-5" />} label="Visitor Conv." value={`${stats.visitorConv}%`} color="emerald" />
-        <KpiTile icon={<Users className="w-5 h-5" />} label="Total Visitors" value={String(stats.totalVisitors)} color="amber" />
-        <KpiTile icon={<TrendingUp className="w-5 h-5" />} label="Interaction Rate" value={`${stats.interactionRate}%`} color="brand" />
-        <KpiTile icon={<AlertCircle className="w-5 h-5" />} label="Open Follow-ups" value={String(stats.openFollowUps)} color="rose" />
-      </div>
-
-      {/* Desktop: two-column layout */}
-      <div className="lg:grid lg:grid-cols-2 lg:gap-6 space-y-6 lg:space-y-0">
-        <div className="lg:col-span-2">
-          <TeamSection
-            team={stats.leaderboard}
-            attendanceBy={stats.attendanceBy}
-            onOpen={(name) => drillInto(`${name} — All Cases`, cases.filter(c => c.staff === name))}
-            onSheet={(name) => setSheetFor(name)}
-          />
+          <button onClick={() => setMonth(m => startOfMonth(addMonths(m, 1)))}
+            disabled={isThisMonth}
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-600 active:bg-slate-100 disabled:opacity-30"
+            aria-label="Next month">
+            <ChevronRight className="w-5 h-5" />
+          </button>
         </div>
 
-        {stats.lostReasons.length > 0 && (
-          <div className="card p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-bold text-slate-900">Lost Opportunity Reasons</h3>
-              <span className="text-[10px] text-slate-400">Click bars ↗</span>
-            </div>
-            <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={stats.lostReasons} layout="vertical" margin={{ left: 8, right: 16 }}>
-                <XAxis type="number" tick={{ fontSize: 11 }} allowDecimals={false} />
-                <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={130} />
-                <Tooltip formatter={(v) => [`${v} cases`, 'Count']} />
-                <Bar dataKey="count" radius={[0, 4, 4, 0]} cursor="pointer"
-                  onClick={(data) => drillInto(
-                    `Lost Reason: ${data.name}`,
-                    stats.lost.filter(c => (c.lostReason || 'Other') === data.name)
-                  )}>
-                  {stats.lostReasons.map((_, i) => <Cell key={i} fill={i === 0 ? '#e11d48' : '#fda4af'} />)}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-      </div>
+        {state === 'loading' && <p role="status" className="px-4 py-10 text-center text-sm text-slate-500">Loading…</p>}
 
-      {/* Brand analytics */}
-      <div className="lg:grid lg:grid-cols-2 lg:gap-6 space-y-6 lg:space-y-0">
-        {stats.brandSales.length > 0 && (
-          <div className="card p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-bold text-slate-900">Sales by Brand</h3>
-              <span className="text-[10px] text-slate-400">Click bars ↗</span>
-            </div>
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={stats.brandSales} layout="vertical" margin={{ left: 8, right: 16 }}>
-                <XAxis type="number" tick={{ fontSize: 11 }} allowDecimals={false} />
-                <YAxis type="category" dataKey="brand" tick={{ fontSize: 11 }} width={110} />
-                <Tooltip formatter={(v, name) => [name === 'kd' ? `${v} KD` : `${v}`, name === 'kd' ? 'Revenue' : 'Sales']} />
-                <Bar dataKey="kd" name="kd" radius={[0, 4, 4, 0]} cursor="pointer"
-                  onClick={(data) => drillInto(
-                    `Sales — ${data.brand}`,
-                    stats.sales.filter(c => {
-                      const items = getEffectiveItems(c);
-                      return items.some(i => (i.brand || 'Unknown') === data.brand) ||
-                        (items.length === 0 && (c.brand || c.product || 'Unknown') === data.brand);
-                    })
-                  )}>
-                  {stats.brandSales.map((_, i) => <Cell key={i} fill={i === 0 ? '#1e40af' : '#93c5fd'} />)}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+        {state === 'failed' && (
+          <div role="alert" className="flex items-center justify-between gap-3 p-4">
+            <p className="text-sm font-semibold text-rose-700">This month didn't load.</p>
+            <button type="button" onClick={load}
+              className="min-h-[44px] rounded-xl border border-rose-200 bg-white px-4 text-sm font-semibold text-rose-700 active:bg-rose-50">Retry</button>
           </div>
         )}
 
-        {stats.brandLost.length > 0 && (
-          <div className="card p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-bold text-slate-900">Lost Opportunities by Brand</h3>
-              <span className="text-[10px] text-slate-400">Click bars ↗</span>
-            </div>
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={stats.brandLost} layout="vertical" margin={{ left: 8, right: 16 }}>
-                <XAxis type="number" tick={{ fontSize: 11 }} allowDecimals={false} />
-                <YAxis type="category" dataKey="brand" tick={{ fontSize: 11 }} width={110} />
-                <Tooltip formatter={(v) => [`${v} cases`, 'Lost']} />
-                <Bar dataKey="count" radius={[0, 4, 4, 0]} cursor="pointer"
-                  onClick={(data) => drillInto(
-                    `Lost Opportunities — ${data.brand}`,
-                    stats.lost.filter(c => (c.brand || c.product || 'Unknown') === data.brand)
-                  )}>
-                  {stats.brandLost.map((_, i) => <Cell key={i} fill={i === 0 ? '#e11d48' : '#fda4af'} />)}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+        {state === 'ready' && (
+          <div className="p-4">
+            <p className="text-sm text-slate-600">Takings</p>
+            <p className="mt-0.5 text-3xl font-bold leading-tight text-slate-900 tabular-nums">
+              {formatKDCompact(stats.revenue)} <span className="text-base font-semibold text-slate-500">KD</span>
+            </p>
+            <p className="mt-0.5 text-[13px] text-slate-500">
+              {stats.useLs ? `Shops only, from Lightspeed · ${syncedLabel(ls!.asOf)}` : 'From sales typed in the app'}
+            </p>
+            {!ls && (
+              <p className="mt-2 text-[13px] font-medium text-amber-700">
+                Lightspeed didn't load, so these figures may be too low.{' '}
+                <button type="button" onClick={load} className="relative font-semibold underline underline-offset-2 after:absolute after:-inset-3 after:content-['']">Retry</button>
+              </p>
+            )}
+
+            <dl className="mt-4 grid grid-cols-4 gap-2 border-t border-slate-200 pt-3">
+              <Figure label="Sales" value={String(stats.saleCount)} />
+              <Figure label="Visitors" value={String(stats.totalVisitors)} />
+              <Figure label="Bought" value={stats.totalVisitors > 0 ? `${stats.visitorConv}%` : '—'} />
+              <Figure label="To follow up" value={String(stats.openFollowUps)} />
+            </dl>
+
+            {channels.length > 0 && (
+              <div className="mt-3 border-t border-slate-200 pt-3 text-[13px] text-slate-600">
+                <p className="text-slate-500">Not in the takings above</p>
+                {channels.map(c => <p key={c.code} className="mt-0.5">{channelLine(c)}</p>)}
+              </div>
+            )}
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <ProductSignalCard title="Re-order Signals" subtitle="Most-lost brands"
-          items={stats.topLostProducts} color="rose"
-          cases={stats.lost}
-          onItemClick={drillInto} />
-        <ProductSignalCard title="Demand Signals" subtitle="Most-followed-up brands"
-          items={stats.topFollowUpProducts} color="amber"
-          cases={stats.followups}
-          onItemClick={drillInto} />
-      </div>
+      {state === 'ready' && (
+        <>
+          <section>
+            <TeamSection
+              team={stats.leaderboard}
+              attendanceBy={stats.attendanceBy}
+              onOpen={(name) => drillInto(`${name} — All Cases`, cases.filter(c => c.staff === name))}
+              onSheet={(name) => setSheetFor(name)}
+            />
+          </section>
+
+          <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+            <BarList title="Why sales were lost" tone="lost"
+              rows={stats.lostReasons.map(r => ({ name: r.name, size: r.count, label: String(r.count) }))}
+              onPick={(name) => drillInto(`Lost Reason: ${name}`,
+                stats.lost.filter(c => (c.lostReason || 'Other') === name))} />
+            <BarList title="Brands we lost sales on" tone="lost"
+              rows={stats.brandLost.map(r => ({ name: r.brand, size: r.count, label: String(r.count) }))}
+              onPick={(name) => drillInto(`Lost Opportunities — ${name}`,
+                stats.lost.filter(c => (c.brand || c.product || 'Unknown') === name))} />
+            <BarList title="Brands interested customers asked for" tone="plain"
+              rows={stats.brandWanted.map(r => ({ name: r.brand, size: r.count, label: String(r.count) }))}
+              onPick={(name) => drillInto(`Interested — ${name}`,
+                stats.followups.filter(c => (c.brand || c.product) === name))} />
+            <BarList title="Sales by brand" tone="plain"
+              /* Lightspeed's sales are not split by brand here, so say how few of them this covers. */
+              note={stats.useLs ? `Only the ${stats.sales.length} typed in the app, out of ${stats.saleCount} sales` : undefined}
+              rows={stats.brandSales.map(r => ({ name: r.brand, size: r.kd, label: `${formatKDCompact(r.kd)} KD` }))}
+              onPick={(name) => drillInto(`Sales — ${name}`,
+                stats.sales.filter(c => {
+                  const items = getEffectiveItems(c);
+                  return items.some(i => (i.brand || 'Unknown') === name) ||
+                    (items.length === 0 && (c.brand || c.product || 'Unknown') === name);
+                }))} />
+          </div>
+        </>
+      )}
 
       {sheetFor && (
         <AttendanceSheet
@@ -468,18 +443,18 @@ function TeamSection(props: TeamProps) {
   return (
     <>
       <div className="flex items-center justify-between gap-3 mb-3">
-        <h3 className="font-bold text-slate-900">Team{subtitle ? <span className="font-normal text-slate-400 text-sm ml-2">{subtitle}</span> : null}</h3>
+        <h2 className="text-lg font-bold text-slate-900">Team{subtitle ? <span className="font-normal text-slate-500 text-sm ml-2">{subtitle}</span> : null}</h2>
         <div className="inline-flex rounded-xl bg-slate-100 p-0.5" role="group" aria-label="Team view">
           {([['list', List, 'List'], ['cards', LayoutGrid, 'Cards']] as const).map(([v, Icon, label]) => (
             <button key={v} type="button" onClick={() => choose(v)} aria-pressed={view === v}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[10px] text-xs font-semibold transition-colors ${view === v ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
-              <Icon className="w-3.5 h-3.5" /> {label}
+              className={`relative inline-flex h-9 items-center gap-1.5 px-3 rounded-[10px] text-sm font-semibold after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] ${view === v ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}>
+              <Icon className="w-4 h-4" /> {label}
             </button>
           ))}
         </div>
       </div>
       {team.length === 0 ? (
-        <p className="text-slate-400 text-sm">Nobody has logged anything yet.</p>
+        <p className="card p-4 text-slate-600 text-sm">Nobody has sold or logged anything this month.</p>
       ) : view === 'list'
         ? <TeamList {...props} showClose={showClose} />
         : <TeamCards {...props} showClose={showClose} />}
@@ -489,7 +464,22 @@ function TeamSection(props: TeamProps) {
 
 type SortKey = 'kd' | 'sales' | 'entries' | 'perDay' | 'interested' | 'lost' | 'browsing' | 'numbers' | 'whatsapp' | 'messaged' | 'days' | 'late' | 'close';
 
-/** One row per salesperson. Tap a column to sort by it, a name to see their entries. */
+/** What each column is called when it is read on its own, as on a phone. */
+const MEASURE: Record<SortKey, string> = {
+  kd: 'Takings', sales: 'Sales', close: 'Close rate', entries: 'Entries', perDay: 'Entries per day',
+  interested: 'Interested customers', lost: 'Lost sales', browsing: 'Browsing visitors',
+  numbers: 'Phone numbers taken', whatsapp: 'WhatsApp messages', messaged: 'Customers messaged',
+  days: 'Days worked', late: 'Days late',
+};
+
+/** Measures whose team total means something; the same ones the table totals. */
+const ADDS_UP: SortKey[] = ['kd', 'sales', 'entries', 'interested', 'lost', 'browsing', 'whatsapp', 'late'];
+
+/**
+ * One row per salesperson. On a wide screen it is a table: tap a column to sort
+ * by it. Thirteen columns do not fit a phone, so there the measure is chosen
+ * from a list and each row shows that one large, with the usual ones under it.
+ */
 function TeamList({ team, onOpen, onSheet, attendanceBy, showClose }: TeamProps & { showClose: boolean }) {
   const [sort, setSort] = useState<SortKey>('kd');
   const value = (s: TeamMember, k: SortKey): number => {
@@ -519,19 +509,73 @@ function TeamList({ team, onOpen, onSheet, attendanceBy, showClose }: TeamProps 
     { key: 'days', label: 'Days', title: 'Days clocked in' },
     { key: 'late', label: 'Late', title: 'Days clocked in late' },
   ];
+  const show = (s: TeamMember, k: SortKey): string => {
+    const v = value(s, k);
+    if (k === 'numbers') return s.talks > 0 ? `${s.withNumber}/${s.talks}` : '—';
+    if (v < 0) return '—';
+    return k === 'kd' ? `${formatKDCompact(v)} KD` : k === 'close' ? `${v}%` : k === 'perDay' ? v.toFixed(1) : String(v);
+  };
+  const most = Math.max(0, ...team.map(s => value(s, sort)));
   const cell = 'px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap';
   const sum = (f: (s: TeamMember) => number) => team.reduce((t, s) => t + f(s), 0);
   const totalTalks = sum(s => s.talks);
   return (
-    <div className="card overflow-x-auto">
+    <>
+    <div className="card lg:hidden">
+      <label className="flex items-center justify-between gap-3 border-b border-slate-200 pl-4 pr-2 text-sm text-slate-600">
+        <span className="shrink-0">Sort by</span>
+        <select value={sort} onChange={e => setSort(e.target.value as SortKey)}
+          className="min-h-[44px] min-w-0 bg-transparent text-right text-base font-semibold text-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 rounded-lg">
+          {cols.map(c => <option key={c.key} value={c.key}>{MEASURE[c.key]}</option>)}
+        </select>
+      </label>
+      <ul>
+        {rows.map(s => {
+          const a = attendanceBy[s.name];
+          const usual = [
+            ...s.outletList,
+            sort === 'kd' ? `${s.sales} sale${s.sales === 1 ? '' : 's'}` : `${formatKDCompact(s.kd)} KD`,
+            sort !== 'days' && `${a?.days ?? 0} day${a?.days === 1 ? '' : 's'}`,
+          ].filter(Boolean).join(' · ');
+          return (
+            <li key={s.name} className="flex items-center border-b border-slate-200 last:border-0">
+              <button type="button" onClick={() => onOpen(s.name)} className="min-w-0 flex-1 py-3 pl-4 pr-1 text-left active:bg-slate-50">
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 font-bold leading-snug text-slate-900">{s.name}</span>
+                  <span className="shrink-0 text-lg font-bold leading-snug text-slate-900 tabular-nums">{show(s, sort)}</span>
+                </span>
+                <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-slate-100">
+                  <span className="block h-full rounded-full bg-brand-600" style={{ width: `${most > 0 ? Math.max(0, value(s, sort)) / most * 100 : 0}%` }} />
+                </span>
+                <span className="mt-1.5 block text-[13px] text-slate-600">
+                  {usual}{sort !== 'late' && a && a.late > 0 && <> · <span className="whitespace-nowrap font-semibold text-amber-700">{a.late} late</span></>}
+                </span>
+              </button>
+              <button type="button" onClick={() => onSheet(s.name)} aria-label={`Attendance for ${s.name}`}
+                className="mr-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-brand-700 active:bg-slate-100">
+                <CalendarDays className="w-5 h-5" />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {ADDS_UP.includes(sort) && (
+        <p className="flex justify-between gap-3 border-t border-slate-200 py-3 pl-4 pr-[52px] text-sm font-semibold text-slate-600">
+          <span>Team</span>
+          <span className="tabular-nums">{sort === 'kd' ? `${formatKDCompact(sum(s => s.kd))} KD` : sum(s => value(s, sort))}</span>
+        </p>
+      )}
+    </div>
+
+    <div className="card hidden overflow-x-auto lg:block">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-slate-100">
-            <th className="sticky left-0 z-10 bg-white text-left px-3 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Salesperson</th>
+            <th className="sticky left-0 z-10 bg-white text-left px-3 py-2.5 text-[13px] font-semibold text-slate-500">Salesperson</th>
             {cols.map(c => (
               <th key={c.key} className="p-0 text-right" aria-sort={sort === c.key ? 'descending' : undefined}>
                 <button type="button" title={c.title} onClick={() => setSort(c.key)}
-                  className={`w-full px-2.5 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap ${sort === c.key ? 'text-brand-700' : 'text-slate-400 hover:text-slate-600'}`}>
+                  className={`w-full px-2.5 py-2.5 text-right text-[13px] font-semibold whitespace-nowrap ${sort === c.key ? 'text-brand-700' : 'text-slate-500 hover:text-slate-600'}`}>
                   {c.label}{sort === c.key ? ' ↓' : ''}
                 </button>
               </th>
@@ -547,7 +591,7 @@ function TeamList({ team, onOpen, onSheet, attendanceBy, showClose }: TeamProps 
                 <td className="sticky left-0 z-10 bg-white p-0">
                   <button type="button" onClick={() => onOpen(s.name)} className="w-full text-left px-3 py-2 min-w-[120px]">
                     <span className="block font-semibold text-slate-900 whitespace-nowrap">{s.name}</span>
-                    <span className="block text-[11px] text-slate-400 whitespace-nowrap">{s.outletList.length > 0 ? s.outletList.join(' · ') : 'No outlet'}</span>
+                    <span className="block text-[13px] text-slate-500 whitespace-nowrap">{s.outletList.length > 0 ? s.outletList.join(' · ') : 'No outlet'}</span>
                   </button>
                 </td>
                 <td className={`${cell} font-bold text-brand-700`}>{formatKDCompact(s.kd)}</td>
@@ -556,25 +600,25 @@ function TeamList({ team, onOpen, onSheet, attendanceBy, showClose }: TeamProps 
                 <td className={`${cell} font-semibold text-slate-900`}>{s.entries}</td>
                 <td className={cell}>{pd === null ? '—' : pd.toFixed(1)}</td>
                 <td className={cell}>{s.interested}</td>
-                <td className={`${cell} ${s.lost > 0 ? 'text-rose-600' : 'text-slate-400'}`}>{s.lost}</td>
+                <td className={`${cell} ${s.lost > 0 ? 'text-rose-600' : 'text-slate-500'}`}>{s.lost}</td>
                 <td className={cell}>{s.browsing}</td>
-                <td className={`${cell} ${s.talks > 0 && s.withNumber === 0 ? 'text-amber-600' : ''}`}>{s.talks > 0 ? `${s.withNumber}/${s.talks}` : '—'}</td>
-                <td className={`${cell} ${s.whatsapp === 0 ? 'text-slate-400' : 'text-slate-900 font-semibold'}`}>{s.whatsapp}</td>
-                <td className={`${cell} ${s.messaged === 0 ? 'text-slate-400' : ''}`}>{s.messaged}</td>
+                <td className={`${cell} ${s.talks > 0 && s.withNumber === 0 ? 'text-amber-700' : ''}`}>{s.talks > 0 ? `${s.withNumber}/${s.talks}` : '—'}</td>
+                <td className={`${cell} ${s.whatsapp === 0 ? 'text-slate-500' : 'text-slate-900 font-semibold'}`}>{s.whatsapp}</td>
+                <td className={`${cell} ${s.messaged === 0 ? 'text-slate-500' : ''}`}>{s.messaged}</td>
                 <td className="p-0 text-right">
                   <button type="button" onClick={() => onSheet(s.name)} title="Open attendance"
                     className="w-full px-2.5 py-2.5 text-right tabular-nums text-brand-700 font-semibold underline decoration-brand-200 underline-offset-2">
                     {a?.days ?? 0}
                   </button>
                 </td>
-                <td className={`${cell} ${a && a.late > 0 ? 'text-amber-600 font-semibold' : 'text-slate-400'}`}>{a?.late ?? 0}</td>
+                <td className={`${cell} ${a && a.late > 0 ? 'text-amber-700 font-semibold' : 'text-slate-500'}`}>{a?.late ?? 0}</td>
               </tr>
             );
           })}
         </tbody>
         <tfoot>
           <tr className="border-t border-slate-200 text-slate-500">
-            <td className="sticky left-0 z-10 bg-white px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wide">Team</td>
+            <td className="sticky left-0 z-10 bg-white px-3 py-2.5 text-[13px] font-semibold">Team</td>
             <td className={`${cell} font-semibold`}>{formatKDCompact(sum(s => s.kd))}</td>
             <td className={cell}>{sum(s => s.sales)}</td>
             {showClose && <td className={cell} />}
@@ -592,6 +636,7 @@ function TeamList({ team, onOpen, onSheet, attendanceBy, showClose }: TeamProps 
         </tfoot>
       </table>
     </div>
+    </>
   );
 }
 
@@ -608,8 +653,8 @@ function TeamCards({ team, onOpen, onSheet, attendanceBy, showClose }: TeamProps
               <div className="flex items-start gap-2 mb-3">
                 <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${i === 0 && s.kd > 0 ? 'bg-amber-400 text-amber-900' : 'bg-slate-100 text-slate-500'}`}>{i + 1}</span>
                 <div className="min-w-0 flex-1">
-                  <div className="font-semibold text-slate-900 text-sm truncate">{s.name}</div>
-                  <div className="text-[11px] text-slate-400 truncate">
+                  <div className="font-semibold text-slate-900 truncate">{s.name}</div>
+                  <div className="text-[13px] text-slate-500 truncate">
                     {s.outletList.length > 0 ? s.outletList.join(' · ') : 'No outlet'}
                   </div>
                 </div>
@@ -617,7 +662,7 @@ function TeamCards({ team, onOpen, onSheet, attendanceBy, showClose }: TeamProps
 
               <div className="flex items-baseline gap-1.5">
                 <span className="text-2xl font-bold text-brand-700 leading-none">{formatKDCompact(s.kd)}</span>
-                <span className="text-xs font-semibold text-slate-400">KD</span>
+                <span className="text-xs font-semibold text-slate-500">KD</span>
               </div>
               <div className="mt-1.5 h-1.5 bg-slate-100 rounded-full overflow-hidden">
                 <div className="h-full bg-brand-500 rounded-full" style={{ width: `${top > 0 ? (s.kd / top) * 100 : 0}%` }} />
@@ -637,16 +682,16 @@ function TeamCards({ team, onOpen, onSheet, attendanceBy, showClose }: TeamProps
               </div>
 
               {/* How they follow customers up: WhatsApp from the app, and numbers kept */}
-              <div className="flex items-center gap-4 mt-2.5 text-[11px] text-slate-600">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 text-[13px] text-slate-600">
                 <span className="inline-flex items-center gap-1">
-                  <MessageCircle className="w-3 h-3 text-slate-400 shrink-0" />
+                  <MessageCircle className="w-4 h-4 text-slate-500 shrink-0" />
                   {s.whatsapp > 0
                     ? <><span className="font-semibold">{s.whatsapp}</span> WhatsApp to {s.messaged} customer{s.messaged === 1 ? '' : 's'}</>
-                    : <span className="text-slate-400">No WhatsApp</span>}
+                    : <span className="text-slate-500">No WhatsApp</span>}
                 </span>
                 {s.talks > 0 && (
-                  <span className={`inline-flex items-center gap-1 ${s.withNumber === 0 ? 'text-amber-600' : ''}`}>
-                    <Phone className="w-3 h-3 shrink-0 opacity-60" />
+                  <span className={`inline-flex items-center gap-1 ${s.withNumber === 0 ? 'text-amber-700' : ''}`}>
+                    <Phone className="w-4 h-4 shrink-0 opacity-60" />
                     <span className="font-semibold">{s.withNumber}/{s.talks}</span> numbers
                   </span>
                 )}
@@ -657,31 +702,31 @@ function TeamCards({ team, onOpen, onSheet, attendanceBy, showClose }: TeamProps
                 const a = attendanceBy[s.name];
                 return (
                   <div className="mt-3 pt-2.5 border-t border-slate-100">
-                    <div className="flex items-center gap-3 text-[11px]">
+                    <div className="flex items-center gap-3 text-[13px]">
                       <span className="flex items-center gap-1 text-slate-600">
-                        <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                        <Clock className="w-4 h-4 text-slate-500 shrink-0" />
                         {a && a.days > 0
                           ? <><span className="font-semibold">{Math.round(a.hours)}h</span> over {a.days} day{a.days === 1 ? '' : 's'}{a.shifts > a.days ? ` · ${a.shifts} shifts` : ''}</>
-                          : <span className="text-slate-400">No clock-ins</span>}
+                          : <span className="text-slate-500">No clock-ins</span>}
                       </span>
-                      {a && a.late > 0 && <span className="text-amber-600 font-medium">{a.late} late</span>}
+                      {a && a.late > 0 && <span className="text-amber-700 font-medium">{a.late} late</span>}
                       {a && a.leaveDays > 0 && <span className="text-blue-600">{a.leaveDays}d leave</span>}
                     </div>
                     {a && a.openShifts > 0 && (
-                      <div className="text-[10px] text-slate-400 mt-0.5">
+                      <div className="text-xs text-slate-500 mt-0.5">
                         {a.openShifts} shift{a.openShifts === 1 ? '' : 's'} never clocked out
                       </div>
                     )}
                     <div className="flex items-center justify-between gap-2 mt-2">
                       {s.topBrand
-                        ? <span className="text-[11px] text-slate-500 truncate">Best brand <span className="font-semibold text-slate-700">{s.topBrand}</span></span>
+                        ? <span className="text-[13px] text-slate-500 truncate">Best brand <span className="font-semibold text-slate-700">{s.topBrand}</span></span>
                         : <span />}
                       <span
                         role="button" tabIndex={0}
                         onClick={(e) => { e.stopPropagation(); onSheet(s.name); }}
                         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onSheet(s.name); } }}
-                        className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 bg-brand-50 px-2 py-1 rounded-lg hover:bg-brand-100 transition-colors cursor-pointer">
-                        <CalendarDays className="w-3 h-3" /> Attendance
+                        className="shrink-0 inline-flex items-center gap-1 text-[13px] font-semibold text-brand-700 bg-brand-50 relative h-9 px-3 rounded-xl cursor-pointer after:absolute after:inset-x-0 after:-inset-y-1 after:content-['']">
+                        <CalendarDays className="w-4 h-4" /> Attendance
                       </span>
                     </div>
                   </div>
@@ -848,69 +893,59 @@ function StaffStat({ label, value, tone = 'plain', sub, subTone = 'bad' }: {
   label: string; value: string; tone?: 'plain' | 'good' | 'warn' | 'bad' | 'muted'; sub?: string; subTone?: 'bad' | 'muted';
 }) {
   const toneClass = {
-    plain: 'text-slate-800', good: 'text-emerald-600', warn: 'text-amber-600',
-    bad: 'text-rose-600', muted: 'text-slate-400',
+    plain: 'text-slate-800', good: 'text-emerald-600', warn: 'text-amber-700',
+    bad: 'text-rose-700', muted: 'text-slate-500',
   }[tone];
   return (
     <div className="bg-slate-50 rounded-xl py-2 px-1">
-      <div className={`text-sm font-bold leading-none ${toneClass}`}>{value}</div>
-      <div className="text-[10px] text-slate-400 mt-1 leading-tight">{label}</div>
-      {sub && <div className={`text-[10px] leading-tight ${subTone === 'bad' ? 'text-rose-500' : 'text-slate-500'}`}>{sub}</div>}
+      <div className={`text-base font-bold leading-none ${toneClass}`}>{value}</div>
+      <div className="text-xs text-slate-600 mt-1 leading-tight">{label}</div>
+      {sub && <div className={`text-xs leading-tight ${subTone === 'bad' ? 'text-rose-700' : 'text-slate-500'}`}>{sub}</div>}
     </div>
   );
 }
 
-function KpiTile({ icon, label, value, color }: { icon: React.ReactNode; label: string; value: string; color: 'brand' | 'emerald' | 'amber' | 'rose' }) {
-  const colors = { brand: 'bg-brand-50 text-brand-700', emerald: 'bg-emerald-50 text-emerald-700', amber: 'bg-amber-50 text-amber-700', rose: 'bg-rose-50 text-rose-700' };
+/** One of the four figures under the takings. */
+function Figure({ label, value }: { label: string; value: string }) {
   return (
-    <div className={`${colors[color]} rounded-2xl p-4`}>
-      <div className="flex items-center gap-2 mb-2 opacity-70">{icon}<span className="text-xs font-semibold uppercase tracking-wide">{label}</span></div>
-      <p className="text-xl font-bold leading-none">{value}</p>
+    <div className="flex min-w-0 flex-col-reverse justify-end">
+      <dt className="text-[13px] leading-tight text-slate-600">{label}</dt>
+      <dd className="text-lg font-bold leading-tight text-slate-900 tabular-nums">{value}</dd>
     </div>
   );
 }
 
-function ProductSignalCard({ title, subtitle, items, color, cases, onItemClick }: {
-  title: string;
-  subtitle: string;
-  items: [string, number][];
-  color: 'rose' | 'amber';
-  cases: Case[];
-  onItemClick: (title: string, cases: Case[]) => void;
+/** A short ranked list with a bar per row; tap a row to see the entries behind it. Nothing to rank, nothing shown. */
+function BarList({ title, note, rows, tone, onPick }: {
+  title: string; note?: string; tone: 'lost' | 'plain';
+  rows: { name: string; size: number; label: string }[];
+  onPick: (name: string) => void;
 }) {
-  const barColor = color === 'rose' ? 'bg-rose-400' : 'bg-amber-400';
-  const max = items[0]?.[1] || 1;
+  if (rows.length === 0) return null;
+  const most = Math.max(...rows.map(r => r.size));
   return (
-    <div className="card p-4">
-      <div className="flex items-center justify-between mb-1">
-        <p className="font-bold text-slate-900 text-sm">{title}</p>
-        <span className="text-[10px] text-slate-400">Click to see cases ↗</span>
-      </div>
-      <p className="text-xs text-slate-400 mb-3">{subtitle}</p>
-      {items.length === 0 ? <p className="text-slate-400 text-xs">No data</p> : (
-        <div className="space-y-1.5">
-          {items.map(([product, count]) => (
-            <button
-              key={product}
-              type="button"
-              onClick={() => {
-                const matching = cases.filter(c => (c.brand || c.product) === product);
-                onItemClick(`${title} — ${product}`, matching);
-              }}
-              className="w-full text-left rounded-xl px-2 py-1.5 -mx-2 hover:bg-slate-50 transition-colors"
-            >
-              <div className="flex justify-between text-xs mb-0.5">
-                <span className="font-medium text-slate-700 truncate">{product}</span>
-                <span className="text-slate-500 shrink-0 ml-2">{count}</span>
-              </div>
-              <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                <div className={`h-full ${barColor} rounded-full`} style={{ width: `${(count / max) * 100}%` }} />
-              </div>
+    <section className="card pb-1.5 pt-4">
+      <h2 className="px-4 font-bold text-slate-900">{title}</h2>
+      {note && <p className="px-4 text-[13px] text-slate-500">{note}</p>}
+      <ul className="mt-1">
+        {rows.map(r => (
+          <li key={r.name}>
+            <button type="button" onClick={() => onPick(r.name)} className="flex min-h-[44px] w-full items-center gap-2 px-4 py-2 text-left active:bg-slate-50">
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline justify-between gap-3 text-sm">
+                  <span className="min-w-0 text-slate-700">{r.name}</span>
+                  <span className="shrink-0 font-bold text-slate-900 tabular-nums">{r.label}</span>
+                </span>
+                <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-slate-100">
+                  <span className={`block h-full rounded-full ${tone === 'lost' ? 'bg-rose-500' : 'bg-brand-600'}`} style={{ width: `${most > 0 ? (r.size / most) * 100 : 0}%` }} />
+                </span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" />
             </button>
-          ))}
-        </div>
-      )}
-    </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

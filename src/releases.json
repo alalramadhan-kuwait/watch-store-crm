@@ -1,5 +1,16 @@
 [
   {
+    "version": "3.16.0",
+    "date": "2026-12-31",
+    "title": "A simpler manager dashboard",
+    "changes": [
+      "Manager Dashboard: takings come first, with sales, visitors, the share who bought and customers to follow up underneath.",
+      "The team list fits your phone. Choose what to sort by, such as takings, entries or days late, and tap the calendar to see someone's attendance.",
+      "Lost sales and brands are short lists instead of large charts. Tap a line to see the entries behind it.",
+      "If a month doesn't load, the page says so and lets you try again, instead of showing 0 KD."
+    ]
+  },
+  {
     "version": "3.15.0",
     "date": "2026-12-31",
     "title": "Requests that are easier to approve",
