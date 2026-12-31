@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  tabOf, counts, stageOf, standingLine, waitedFor, fieldChanges, reminderState, whenShort, requesterWords,
+  tabOf, counts, stageOf, standingLine, waitedFor, fieldChanges, reminderState, whenShort, requesterWords, withNewWords,
   REMIND_COOLDOWN_HOURS, type RequestRow,
 } from '../requestRules';
 
@@ -224,6 +224,12 @@ t('the reason is what the employee wrote, not the times the app wrote', () => {
   assert.equal(requesterWords({ reason: 'Sick - 2026-11-10 to 2026-11-10', details: 'Sick - 2026-11-10 to 2026-11-10' }), null);
   assert.equal(requesterWords({ reason: 'Sick - 2026-10-11 to 2026-10-11 - Food poisoning ', details: null }), 'Food poisoning');
   assert.equal(requesterWords({ reason: 'New phone number', details: null }), 'New phone number');
+});
+
+t('rewriting the reason keeps the date and times the app wrote', () => {
+  assert.equal(withNewWords('2026-11-09 — out 17:25: .', ' Forgot, left at 17:25 '), '2026-11-09 — out 17:25: Forgot, left at 17:25');
+  assert.equal(withNewWords('New phone number', 'New address: Salmiya'), 'New address: Salmiya');
+  assert.equal(withNewWords(null, 'Hello'), 'Hello');
 });
 
 console.log(`${n} request checks passed`);

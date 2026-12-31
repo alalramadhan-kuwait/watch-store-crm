@@ -148,3 +148,33 @@ export function fairness(rows: Workload[], tolerance = 0.5): Fairness {
     uneven: spread > tolerance,
   };
 }
+
+/** Fewer full days than this says nothing about how somebody's week is going. */
+const ENOUGH_DAYS = 2;
+
+/**
+ * Whose days are longer this week.
+ *
+ * Only days that are over and fully recorded count, at whichever outlet they
+ * were worked: a day with no clock-out is unknown, not empty, and a day covered
+ * at another shop is still a day worked. Anyone with fewer than two such days is
+ * left out, so the note stays away until there is something to compare.
+ */
+export function weekBalance(
+  records: WorkRecord[], team: string[], from: string, today: string, now: Date = new Date(),
+): Fairness {
+  const days = new Map<string, WorkRecord[]>();
+  for (const r of records) {
+    if (!team.includes(r.who) || r.date < from || r.date >= today) continue;
+    const key = `${r.who}|${r.date}`;
+    days.set(key, [...(days.get(key) ?? []), r]);
+  }
+  const whole = [...days.values()].filter((d) => {
+    const h = dayHours(d, now);
+    return h.hours !== null && h.unusableShifts === 0 && !h.isLive;
+  });
+  const count = new Map<string, number>();
+  for (const d of whole) count.set(d[0].who, (count.get(d[0].who) ?? 0) + 1);
+  const loads = workload(whole.flat(), { daysDue: count }, now);
+  return fairness(loads.filter((l) => l.daysWorked >= ENOUGH_DAYS));
+}

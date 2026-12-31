@@ -283,6 +283,16 @@ export function requesterWords(r: Pick<RequestRow, 'reason' | 'details'>): strin
   return clean(reason || details);
 }
 
+/**
+ * The details to save when the employee rewrites their reason: the date and
+ * times the app put in front of it stay, only their own words change.
+ */
+export function withNewWords(details: string | null | undefined, words: string): string {
+  const d = details?.trim() ?? '';
+  const at = d.indexOf(': ');
+  return at > 0 && MACHINE.test(d) ? `${d.slice(0, at)}: ${words.trim()}` : words.trim();
+}
+
 /* --------------------------------------------------------------- reminders */
 
 /** How long a nudge has to settle before another one is worth sending. */

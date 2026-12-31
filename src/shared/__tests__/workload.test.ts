@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { workload, fairness } from '../workload';
+import { workload, fairness, weekBalance } from '../workload';
 
 let n = 0; const t = (_: string, f: () => void) => { f(); n++; };
 const now = new Date('2026-09-17T15:00:00Z');
@@ -85,6 +85,38 @@ t('one person alone is never unfair', () => {
   const f = fairness(workload([rec('Solo', '2026-09-15', '06:00', '14:00')], { daysDue: new Map([['Solo', 1]]) }, now));
   assert.ok(!f.uneven);
   assert.equal(f.spread, null);
+});
+
+const week = (recs: ReturnType<typeof rec>[]) =>
+  weekBalance(recs, ['Ranin', 'Fadi'], '2026-09-12', '2026-09-17', now);
+const evenDays = [
+  rec('Ranin', '2026-09-14', '06:00', '14:00'), rec('Ranin', '2026-09-15', '06:00', '14:00'),
+];
+
+t('a day worked at another outlet counts in the comparison', () => {
+  const b = week([...evenDays,
+    rec('Fadi', '2026-09-14', '06:00', '18:00', 'Time Gallery'), rec('Fadi', '2026-09-15', '06:00', '16:00')]);
+  assert.equal(b.busiest?.who, 'Fadi');
+  assert.equal(b.spread, 3);
+});
+
+t('a day with no clock-out, and today, are left out rather than counted as short', () => {
+  const b = week([...evenDays,
+    rec('Fadi', '2026-09-13', '06:00', null), rec('Fadi', '2026-09-14', '06:00', '14:00'),
+    rec('Fadi', '2026-09-15', '06:00', '14:00'), rec('Fadi', '2026-09-17', '12:00', '13:00')]);
+  assert.equal(b.spread, 0);
+  assert.equal(b.uneven, false);
+});
+
+t('one full day is not enough to compare anybody', () => {
+  const b = week([...evenDays, rec('Fadi', '2026-09-14', '06:00', '18:00'), rec('Fadi', '2026-09-15', '06:00', null)]);
+  assert.equal(b.busiest, null);
+  assert.equal(b.uneven, false);
+});
+
+t('somebody from another team is not in the comparison', () => {
+  const b = week([...evenDays, rec('Linda', '2026-09-14', '06:00', '18:00'), rec('Linda', '2026-09-15', '06:00', '18:00')]);
+  assert.equal(b.busiest, null);
 });
 
 console.log(`${n} workload checks passed`);
