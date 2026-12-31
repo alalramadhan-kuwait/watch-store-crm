@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { planCorrection, nextKuwaitDay, kuwaitHM, type RecordedShift } from '../portalRules';
+import { isReason, planCorrection, nextKuwaitDay, kuwaitHM, type RecordedShift } from '../portalRules';
 
 let n = 0; const t = (_: string, f: () => void) => { f(); n++; };
 const now = new Date('2026-09-17T15:00:00Z'); // 18:00 Kuwait
@@ -88,8 +88,17 @@ t('a day with no record needs the arrival too', () => {
 t('a reason is required, and the future is not correctable', () => {
   assert.match(ask({ record: openShift, leftAt: '17:30', reason: '  ' }).problem ?? '', /Say why/);
   assert.match(
-    planCorrection({ date: '2026-09-20', reason: 'x', leftAt: '17:30', record: openShift }, now).problem ?? '',
+    planCorrection({ date: '2026-09-20', reason: 'Phone died', leftAt: '17:30', record: openShift }, now).problem ?? '',
     /has not happened yet/);
+});
+
+t('a dot is not a reason, and a few words in any alphabet are', () => {
+  for (const reason of ['.', '...', '-', '12', 'ok', 'aaaa', '؟']) {
+    assert.ok(!isReason(reason), reason);
+    assert.match(ask({ record: openShift, leftAt: '17:30', reason }).problem ?? '', /not a reason/, reason);
+  }
+  for (const reason of ['Forget', 'مرض', 'نسيت أسجل خروج', 'Left at 9']) assert.ok(isReason(reason), reason);
+  assert.ok(!isReason(null));
 });
 
 t('the details line keeps one ": " so the approver can split the reason back out', () => {

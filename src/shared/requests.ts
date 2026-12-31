@@ -9,8 +9,8 @@
  * src/shared/README.md before editing.
  */
 import { supabase } from '../lib/supabase';
-import type { MyStage, RequestRow, Verdict } from './requestRules';
-import { todayKuwait } from './portalRules';
+import { requesterWords, type MyStage, type RequestRow, type Verdict } from './requestRules';
+import { isReason, NOT_A_REASON, todayKuwait } from './portalRules';
 
 export * from './requestRules';
 
@@ -39,9 +39,9 @@ export async function decide(
     patch.status = verdict;
   }
 
-  if (opts.remarks?.trim() && r.source === 'employee_requests') {
-    patch.manager_remarks = opts.remarks.trim();
-  }
+  /* Both tables keep the reply. Leave had no column for one, so what a manager
+     typed on a leave request was dropped without a word. */
+  if (opts.remarks?.trim()) patch.manager_remarks = opts.remarks.trim();
   /* Deciding while the manager stage is still open costs a written reason. The
      database raises without one; sending it here is what makes the bypass a
      recorded act rather than a silent one. */
@@ -148,6 +148,10 @@ export async function editRequest(r: RequestRow, patch: EditableFields): Promise
   if (r.source !== 'employee_requests') {
     return 'Leave is changed from the leave screen, not here.';
   }
+  if (patch.details !== undefined && r.kind !== 'HR update') {
+    const [reason = null] = patch.details.split(': ');
+    if (!isReason(requesterWords({ reason, details: patch.details }))) return NOT_A_REASON;
+  }
   const { error } = await supabase.from('employee_requests').update(patch).eq('id', r.id);
   return error ? error.message : null;
 }
@@ -177,6 +181,7 @@ export interface ScheduleAsk {
  */
 export async function askForSchedule(a: ScheduleAsk): Promise<string | null> {
   if (!a.reason.trim()) return 'Say why, so whoever reads this can decide.';
+  if (!isReason(a.reason)) return NOT_A_REASON;
   if (a.from < todayKuwait()) return 'A schedule change starts today or later.';
   if (a.until && a.until < a.from) return 'The end date comes before the start date.';
   if (!!a.shiftStart !== !!a.shiftEnd) return 'Give both a start and an end time, or neither.';

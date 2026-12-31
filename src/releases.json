@@ -1,5 +1,16 @@
 [
   {
+    "version": "3.15.0",
+    "date": "2026-12-31",
+    "title": "Requests that are easier to approve",
+    "changes": [
+      "Team: each request is its own card, and shows the day as a line: clock-in, total hours, clock-out. The time being changed is in orange.",
+      "Requests now sit at the top of the Team page.",
+      "Rejecting a request asks you to write why, and the employee sees your reply. This now works for leave too.",
+      "Asking for a correction, to leave early or for new hours now needs a real reason. A dot is not accepted."
+    ]
+  },
+  {
     "version": "3.14.1",
     "date": "2026-12-31",
     "title": "Notifications that are easier to read",

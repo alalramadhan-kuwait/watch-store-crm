@@ -164,6 +164,12 @@ export function Team() {
 
   return (
     <div className="p-4 pb-28 space-y-4 max-w-2xl mx-auto">
+      {/* Approvals first. Who is in today can wait a scroll; a correction that
+          has been sitting for three days cannot, and until now he could not see
+          it on this device at all. Above the outlet switch, because the list is
+          every shop he answers for, whichever one is picked below. */}
+      <TeamRequests />
+
       {outlets.length > 1 && (
         <div className="flex rounded-xl border border-slate-200 overflow-hidden text-sm">
           {outlets.map((o) => (
@@ -174,11 +180,6 @@ export function Team() {
           ))}
         </div>
       )}
-
-      {/* Approvals first. Who is in today can wait a scroll; a correction that
-          has been sitting for three days cannot, and until now he could not see
-          it on this device at all. */}
-      <TeamRequests />
 
       <div className="flex items-center gap-2">
         <Users className="w-5 h-5 text-slate-400" />

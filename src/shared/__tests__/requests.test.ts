@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   tabOf, counts, stageOf, standingLine, waitedFor, fieldChanges, reminderState, whenShort, requesterWords, withNewWords,
+  askLine, dayLine,
   REMIND_COOLDOWN_HOURS, type RequestRow,
 } from '../requestRules';
 
@@ -230,6 +231,28 @@ t('rewriting the reason keeps the date and times the app wrote', () => {
   assert.equal(withNewWords('2026-11-09 — out 17:25: .', ' Forgot, left at 17:25 '), '2026-11-09 — out 17:25: Forgot, left at 17:25');
   assert.equal(withNewWords('New phone number', 'New address: Salmiya'), 'New address: Salmiya');
   assert.equal(withNewWords(null, 'Hello'), 'Hello');
+});
+
+t('a request reads as a sentence, in the words of its notification', () => {
+  const none = { proposed_clock_in: null, proposed_clock_out: null };
+  assert.equal(askLine(row({ ...none, proposed_clock_out: at('18:17') })), 'Asked to correct clock-out to 18:17');
+  assert.equal(askLine(row({ proposed_clock_in: at('10:00'), proposed_clock_out: at('18:17') })), 'Asked to correct clock-in to 10:00 and clock-out to 18:17');
+  assert.equal(askLine(row({ ...none, kind: 'Leave', details: 'Annual - 2027-01-10 to 2027-01-13 - Family trip' })), 'Asked to take annual leave');
+  assert.equal(askLine(row({ ...none, kind: 'Leave', details: 'WFH - 2027-01-10 to 2027-01-10' })), 'Asked to work from home');
+  assert.equal(askLine(row({ kind: 'Early leave', proposed_clock_out: at('17:00') })), 'Asked to leave early at 17:00');
+  assert.equal(askLine(row({ ...none, kind: 'HR update' })), 'Asked to update HR details');
+});
+
+t('a corrected day shows both ends and the hours it would come to', () => {
+  const missing = dayLine(row({ current_clock_in: at('10:07'), current_clock_out: null, proposed_clock_in: null, proposed_clock_out: at('18:17') }));
+  assert.deepEqual(missing, { start: { time: '10:07', asked: false, was: null }, finish: { time: '18:17', asked: true, was: 'missing' }, total: '8h 10m' });
+  const moved = dayLine(row({ current_clock_in: at('10:45'), current_clock_out: at('18:30'), proposed_clock_in: at('10:00'), proposed_clock_out: at('18:30') }));
+  assert.deepEqual(moved.start, { time: '10:00', asked: true, was: '10:45' });
+  assert.equal(moved.finish.asked, false, 'a time equal to the record is not a change');
+  assert.equal(moved.total, '8h 30m');
+  // The clock records seconds; the total must still agree with the times on screen.
+  assert.equal(dayLine(row({ current_clock_in: '2026-09-17T10:07:50+03:00', current_clock_out: null, proposed_clock_in: null, proposed_clock_out: at('18:17') })).total, '8h 10m');
+  assert.equal(dayLine(row({ current_clock_in: null, current_clock_out: null, proposed_clock_in: at('10:00'), proposed_clock_out: null })).total, null, 'no guess while an end is missing');
 });
 
 console.log(`${n} request checks passed`);

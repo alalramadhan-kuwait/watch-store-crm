@@ -249,6 +249,61 @@ export function fieldChanges(r: RequestRow): FieldChange[] {
   return [];
 }
 
+/* ------------------------------------------- the request, said out loud */
+
+/**
+ * What is being asked, as a sentence: "Asked to correct clock-out to 18:17".
+ * The same words the notification uses (request_headline in the database), so
+ * the notice and the screen it opens read as one thing.
+ */
+export function askLine(r: RequestRow): string {
+  const at = hm(r.proposed_clock_out);
+  switch (r.kind) {
+    case 'Attendance correction': {
+      const ends = [r.proposed_clock_in && `clock-in to ${hm(r.proposed_clock_in)}`, at && `clock-out to ${at}`].filter(Boolean);
+      return `Asked to correct ${ends.join(' and ') || 'attendance'}`;
+    }
+    case 'Leave': {
+      const type = (r.details ?? '').split(' - ')[0]!.trim();
+      if (type === 'WFH') return 'Asked to work from home';
+      if (type === 'Work trip') return 'Asked to go on a work trip';
+      return !type || type === 'Leave' ? 'Asked to take leave' : `Asked to take ${type.toLowerCase()} leave`;
+    }
+    case 'Early leave': return at ? `Asked to leave early at ${at}` : 'Asked to leave early';
+    case 'Finish from home': return 'Asked to finish the day from home';
+    case 'Schedule change': return 'Asked to change working hours';
+    case 'Leave change': return 'Asked to change leave dates';
+    case 'Leave cancellation': return 'Asked to cancel a leave';
+    default: return 'Asked to update HR details';
+  }
+}
+
+export interface DayEnd {
+  /** The time the day would show if approved, or null while nobody has given one. */
+  time: string | null;
+  /** True when the employee is asking for this time. */
+  asked: boolean;
+  /** What an asked-for time replaces: a time, or "missing". */
+  was: string | null;
+}
+
+/** A corrected day as it would stand once approved: both ends, and the hours between them. */
+export function dayLine(r: RequestRow): { start: DayEnd; finish: DayEnd; total: string | null } {
+  const end = (now: string | null, want: string | null): DayEnd => {
+    const asked = !!want && hm(want) !== hm(now);
+    return { time: hm(want ?? now), asked, was: asked ? hm(now) ?? 'missing' : null };
+  };
+  const from = r.proposed_clock_in ?? r.current_clock_in, to = r.proposed_clock_out ?? r.current_clock_out;
+  // Whole minutes at each end, so the total always agrees with the two times shown.
+  const minute = (iso: string) => Math.floor(Date.parse(iso) / 60_000);
+  const mins = from && to ? minute(to) - minute(from) : 0;
+  return {
+    start: end(r.current_clock_in, r.proposed_clock_in),
+    finish: end(r.current_clock_out, r.proposed_clock_out),
+    total: mins > 0 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : null,
+  };
+}
+
 /* ---------------------------------------------------- in their own words */
 
 /** Text the app wrote itself: a date and the asked-for times, "in 09:10", "out 17:25". */
